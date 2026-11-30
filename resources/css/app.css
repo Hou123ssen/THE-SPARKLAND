@@ -36,6 +36,8 @@ body {
   font-family: "Manrope Variable", ui-sans-serif, system-ui, sans-serif;
 }
 
+#sparkland-app-shell[inert] { pointer-events: none; }
+
 button,
 a {
   font: inherit;
