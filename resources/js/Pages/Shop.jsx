@@ -42,7 +42,7 @@ function RemainingProducts({ products }) {
 
   return (
     <div className="mt-4">
-      <div id="remaining-page-products" className={`grid overflow-hidden transition-[grid-template-rows,opacity] duration-300 ease-out motion-reduce:transition-none ${expanded ? "mb-4 grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0"}`} inert={!expanded ? true : undefined}><div className="grid min-h-0 grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">{products.map((product) => <StorefrontProductCard key={product.id} product={product} />)}</div></div>
+      <div id="remaining-page-products" className={`grid overflow-hidden transition-[grid-template-rows,opacity] duration-300 ease-out motion-reduce:transition-none ${expanded ? "mb-4 grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0"}`} inert={!expanded ? "" : undefined}><div className="grid min-h-0 grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">{products.map((product) => <StorefrontProductCard key={product.id} product={product} />)}</div></div>
       <button type="button" aria-expanded={expanded} aria-controls="remaining-page-products" onClick={() => setExpanded(!expanded)} className="motion-press text-[0.6rem] font-bold uppercase tracking-[0.14em] text-[#0057C8] hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0057C8] focus-visible:ring-offset-2">{expanded ? "View less" : `View ${products.length} more on this page`}</button>
     </div>
   );

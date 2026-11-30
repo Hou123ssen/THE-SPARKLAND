@@ -20,12 +20,13 @@ function ProductMedia({ media, name, eager = false, interactive = false, sizes =
   if (!fallbackImage) {
     return <div className={`h-full w-full bg-[#f4f4f1] ${className}`} aria-hidden="true" />;
   }
+  const srcset = (items) => items.filter((image) => Number.isFinite(Number(image.width)) && Number(image.width) > 0).map((image) => `${image.url} ${Number(image.width)}w`).join(", ");
 
   return (
     <picture className="block h-full w-full overflow-hidden">
-      {responsive?.avif?.length > 0 && <source type="image/avif" srcSet={responsive.avif.map((image) => `${image.url} ${image.width}w`).join(", ")} sizes={sizes} />}
-      {responsive?.webp?.length > 0 && <source type="image/webp" srcSet={responsive.webp.map((image) => `${image.url} ${image.width}w`).join(", ")} sizes={sizes} />}
-      <img src={fallbackImage.url} srcSet={fallback.map((image) => `${image.url} ${image.width ?? 960}w`).join(", ")} sizes={sizes} alt={media.alt || name} loading={eager ? "eager" : "lazy"} fetchPriority={eager ? "high" : "auto"} decoding="async" className={`h-full w-full object-contain ${interactive ? "transition-transform duration-200 ease-out motion-safe:group-hover:scale-[1.025] motion-safe:group-focus-visible:scale-[1.025]" : ""} ${className}`} />
+      {responsive?.avif?.length > 0 && <source type="image/avif" srcSet={srcset(responsive.avif)} sizes={sizes} />}
+      {responsive?.webp?.length > 0 && <source type="image/webp" srcSet={srcset(responsive.webp)} sizes={sizes} />}
+      <img src={fallbackImage.url} srcSet={srcset(fallback)} sizes={sizes} alt={media.alt || name} loading={eager ? "eager" : "lazy"} fetchpriority={eager ? "high" : "auto"} decoding="async" className={`h-full w-full object-contain ${interactive ? "transition-transform duration-200 ease-out motion-safe:group-hover:scale-[1.025] motion-safe:group-focus-visible:scale-[1.025]" : ""} ${className}`} />
     </picture>
   );
 }

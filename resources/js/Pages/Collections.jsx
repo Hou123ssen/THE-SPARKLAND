@@ -87,7 +87,7 @@ export default function Collections({ collections = [] }) {
     <section className="relative isolate" aria-labelledby="collections-title">
       <div className="relative h-[21.5rem] overflow-hidden bg-[#bcd4e9] sm:h-[30rem] lg:h-[41rem]">
         <img src={COLLECTION_PRESENTATION.hero.src} alt="" className="absolute inset-0 h-full w-full object-cover object-[center_10%] lg:object-[center_18%]" aria-hidden="true" />
-        <img src={COLLECTION_PRESENTATION.hero.src} alt="" fetchPriority="high" className="absolute inset-0 h-full w-full object-cover object-[center_10%] lg:scale-x-[.92] lg:object-[center_18%] lg:[mask-image:linear-gradient(to_right,transparent_0%,black_6%,black_94%,transparent_100%)]" />
+        <img src={COLLECTION_PRESENTATION.hero.src} alt="" fetchpriority="high" className="absolute inset-0 h-full w-full object-cover object-[center_10%] lg:scale-x-[.92] lg:object-[center_18%] lg:[mask-image:linear-gradient(to_right,transparent_0%,black_6%,black_94%,transparent_100%)]" />
         <div className="pointer-events-none absolute inset-x-0 bottom-0 h-[5.5rem] bg-[linear-gradient(to_bottom,transparent_0%,rgba(255,255,255,0.08)_9%,rgba(255,255,255,0.2)_22%,rgba(255,255,255,0.5)_52%,rgba(255,255,255,0.8)_73%,rgba(255,255,255,0.97)_92%,white_100%)] sm:h-[7rem] lg:h-[26rem]" aria-hidden="true" />
         <div className="absolute inset-x-0 top-0 flex justify-between p-6 text-[.5rem] font-semibold uppercase leading-[1.55] tracking-[.18em] sm:p-8 lg:pl-[4.2rem] lg:pr-12 lg:pt-[4.2rem] lg:text-[min(1vw,.9rem)]"><p>Vision<br />People<br />Culture<br />Everyday</p><p className="text-right">The Sparkland<br />Eyewear<br />Casablanca<br />Est. 2024</p></div>
       </div>

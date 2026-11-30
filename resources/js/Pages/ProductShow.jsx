@@ -66,7 +66,7 @@ function Media({ item, name, eager = false }) {
     source = fallback.at(-1);
   if (!source) return <div className="h-full w-full bg-[#f1f1ee]" />;
   const srcset = (items) =>
-    items.map((image) => `${image.url} ${image.width}w`).join(", ");
+    items.filter((image) => Number.isFinite(Number(image.width)) && Number(image.width) > 0).map((image) => `${image.url} ${Number(image.width)}w`).join(", ");
   return (
     <picture className="block h-full w-full">
       {responsive?.avif?.length ? (
@@ -89,7 +89,7 @@ function Media({ item, name, eager = false }) {
         sizes="(min-width:1024px) 52vw, 100vw"
         alt={item.alt || name}
         loading={eager ? "eager" : "lazy"}
-        fetchPriority={eager ? "high" : "auto"}
+        fetchpriority={eager ? "high" : "auto"}
         className="h-full w-full object-contain mix-blend-multiply transition-transform duration-500 lg:scale-[1.45]"
       />
     </picture>
