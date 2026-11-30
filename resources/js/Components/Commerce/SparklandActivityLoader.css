@@ -1,0 +1,70 @@
+.sparkland-activity-loader {
+  --sparkland-activity-icon-size: 16px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  color: #0057c8;
+  line-height: 0;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+
+.sparkland-activity-loader--sm {
+  --sparkland-activity-icon-size: 16px;
+}
+
+.sparkland-activity-loader--md {
+  --sparkland-activity-icon-size: 24px;
+  gap: 9px;
+}
+
+.sparkland-activity-loader--lg {
+  --sparkland-activity-icon-size: 32px;
+  gap: 11px;
+}
+
+.sparkland-activity-loader__label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  clip-path: inset(50%);
+}
+
+.sparkland-activity-loader__icon {
+  display: block;
+  flex: none;
+  width: auto;
+  height: var(--sparkland-activity-icon-size);
+  object-fit: contain;
+  transform-origin: 50% 70%;
+  animation: sparkland-activity-bounce 900ms cubic-bezier(0.22, 0.61, 0.36, 1) infinite;
+  animation-delay: calc(var(--sparkland-activity-index) * 100ms);
+  will-change: transform;
+}
+
+@keyframes sparkland-activity-bounce {
+  0%,
+  100% {
+    transform: translateY(0) scale(1);
+  }
+
+  20% {
+    transform: translateY(-5px) scale(1.06);
+  }
+
+  50% {
+    transform: translateY(0) scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sparkland-activity-loader__icon {
+    animation: none;
+    transform: none;
+    will-change: auto;
+  }
+}
