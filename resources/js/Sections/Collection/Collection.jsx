@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef } from "react";
 import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
+import { createCinematicFrameBuffer } from "../../Components/CinematicFrameBuffer.js";
 
 gsap.registerPlugin(ScrollTrigger);
 
@@ -23,28 +24,21 @@ function Collection() {
     const canvas = canvasRef.current;
     const title = titleRef.current;
     const context = canvas.getContext("2d");
-    const images = Array(framePaths.length).fill(null);
-    const loadTimers = [];
     const sequence = { frame: 0 };
+    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     let disposed = false;
     let drawQueued = false;
-    let currentFrame = 0;
+    let lastRequestedFrame = -1;
+    let sequenceDirection = 1;
 
     const drawFrame = () => {
       drawQueued = false;
       if (disposed) return;
 
       const requested = Math.max(0, Math.min(framePaths.length - 1, Math.round(sequence.frame)));
-      let image = images[requested];
-      if (!image?.complete || !image.naturalWidth) {
-        for (let distance = 1; distance < framePaths.length; distance += 1) {
-          const before = images[requested - distance];
-          const after = images[requested + distance];
-          image = before?.complete && before.naturalWidth ? before : after;
-          if (image?.complete && image.naturalWidth) break;
-        }
-      }
-      if (!image?.complete || !image.naturalWidth) return;
+      const resolved = frameBuffer.getFrame(requested, sequenceDirection);
+      if (!resolved) return;
+      const { image } = resolved;
 
       const bounds = canvas.getBoundingClientRect();
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -67,7 +61,6 @@ function Collection() {
         drawWidth,
         drawHeight,
       );
-      currentFrame = requested;
     };
 
     const requestDraw = () => {
@@ -76,32 +69,31 @@ function Collection() {
       requestAnimationFrame(drawFrame);
     };
 
-    const loadFrame = (index) => {
-      if (disposed || images[index]) return;
-      const image = new Image();
-      image.decoding = "async";
-      image.onload = () => {
-        if (disposed) return;
-        images[index] = image;
-        if (index === 0 || index === Math.round(sequence.frame) || currentFrame === index) requestDraw();
+    const frameBuffer = createCinematicFrameBuffer(framePaths, {
+      onFrameReady: (index) => {
+        requestDraw();
         if (index === 0) ScrollTrigger.refresh();
-      };
-      image.src = framePaths[index];
+      },
+    });
+    const requestSequenceWindow = () => {
+      if (reducedMotion) return;
+      const frame = Math.max(0, Math.min(framePaths.length - 1, Math.round(sequence.frame)));
+      if (lastRequestedFrame < 0 && frame === 0) return;
+      if (frame === lastRequestedFrame) return;
+      if (lastRequestedFrame >= 0 && frame !== lastRequestedFrame) sequenceDirection = Math.sign(frame - lastRequestedFrame) || sequenceDirection;
+      lastRequestedFrame = frame;
+      frameBuffer.requestWindow(frame, { behind: 6, ahead: 14 });
     };
 
-    const preloadNextBatch = (start, end, delay) => {
-      loadTimers.push(
-        window.setTimeout(() => {
-          for (let index = start; index < end; index += 1) loadFrame(index);
-        }, delay),
-      );
-    };
-
-    for (let index = 0; index < 6; index += 1) loadFrame(index);
-    preloadNextBatch(6, 20, 250);
-    preloadNextBatch(20, 42, 900);
-    preloadNextBatch(42, 64, 1600);
-    preloadNextBatch(64, framePaths.length, 2300);
+    // Only start the Collection sequence when the scene is within a measured
+    // approach window. The 1,400px margin is enough for a gradual approach but
+    // does not request Collection media on an idle Home entry.
+    const proximityObserver = new IntersectionObserver(([entry]) => {
+      if (!entry.isIntersecting) return;
+      proximityObserver.disconnect();
+      frameBuffer.requestWindow(0, { ahead: reducedMotion ? 0 : 7 });
+    }, { rootMargin: "1400px 0px" });
+    proximityObserver.observe(section);
 
     const resizeObserver = new ResizeObserver(requestDraw);
     resizeObserver.observe(canvas);
@@ -121,7 +113,7 @@ function Collection() {
       .to(sequence, {
         frame: framePaths.length - 1,
         duration: 100,
-        onUpdate: requestDraw,
+        onUpdate: () => { requestDraw(); requestSequenceWindow(); },
       }, 0)
       .fromTo(
         title,
@@ -135,12 +127,10 @@ function Collection() {
     return () => {
       disposed = true;
       resizeObserver.disconnect();
-      loadTimers.forEach((timer) => window.clearTimeout(timer));
+      proximityObserver.disconnect();
+      frameBuffer.dispose();
       timeline.scrollTrigger?.kill();
       timeline.kill();
-      images.forEach((image) => {
-        if (image) image.onload = null;
-      });
     };
   }, []);
 

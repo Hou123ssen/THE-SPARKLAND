@@ -4,6 +4,7 @@ import { ScrollTrigger } from "gsap/ScrollTrigger";
 import Lenis from "lenis";
 import "lenis/dist/lenis.css";
 import Navbar from "../../Components/Navbar.jsx";
+import { createCinematicFrameBuffer } from "../../Components/CinematicFrameBuffer.js";
 
 gsap.registerPlugin(ScrollTrigger);
 
@@ -112,17 +113,21 @@ function Hero() {
     const right = heroRightContentRef.current;
     const cue = heroScrollCueRef.current;
     const context = canvas.getContext("2d");
-    const frameImages = sequenceFramePaths.map(() => new Image());
     const sequence = { frame: 0 };
+    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const openingVerticalOffset = { value: 0 };
     const openingScale = { value: 1 };
     let disposed = false;
     let drawQueued = false;
+    let lastRequestedFrame = -1;
+    let sequenceDirection = 1;
 
     const drawFrame = () => {
       drawQueued = false;
-      const image = frameImages[Math.round(sequence.frame)];
-      if (disposed || !image?.complete || !image.naturalWidth) return;
+      const requestedFrame = reducedMotion ? 0 : Math.round(sequence.frame);
+      const resolved = frameBuffer.getFrame(requestedFrame, sequenceDirection);
+      if (disposed || !resolved) return;
+      const { image, index: frame } = resolved;
 
       const bounds = canvas.getBoundingClientRect();
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -137,7 +142,6 @@ function Hero() {
       context.setTransform(dpr, 0, 0, dpr, 0, 0);
       context.clearRect(0, 0, bounds.width, bounds.height);
 
-      const frame = Math.round(sequence.frame);
       const scale = Math.max(bounds.width / image.naturalWidth, bounds.height / image.naturalHeight);
       const openingProgress = Math.min(frame / 18, 1);
       const scaleFactor = openingScale.value + (1 - openingScale.value) * openingProgress;
@@ -160,15 +164,23 @@ function Hero() {
       requestAnimationFrame(drawFrame);
     };
 
+    const frameBuffer = createCinematicFrameBuffer(sequenceFramePaths, { onFrameReady: requestDraw });
+    const requestSequenceWindow = () => {
+      if (reducedMotion) return;
+      const frame = Math.max(0, Math.min(sequenceFramePaths.length - 1, Math.round(sequence.frame)));
+      if (lastRequestedFrame < 0 && frame === 0) return;
+      if (frame === lastRequestedFrame) return;
+      if (lastRequestedFrame >= 0 && frame !== lastRequestedFrame) sequenceDirection = Math.sign(frame - lastRequestedFrame) || sequenceDirection;
+      lastRequestedFrame = frame;
+      frameBuffer.requestWindow(frame, { behind: 6, ahead: 12 });
+    };
+
+    // The first frames are needed immediately after the document-entry brand
+    // intro. Defer the rest until scroll progress makes them relevant.
+    frameBuffer.requestWindow(0, { ahead: reducedMotion ? 0 : 5 });
+
     const resizeObserver = new ResizeObserver(requestDraw);
     resizeObserver.observe(canvas);
-
-    frameImages.forEach((image, index) => {
-      image.onload = () => {
-        if (index === 0 || index === Math.round(sequence.frame)) requestDraw();
-      };
-      image.src = sequenceFramePaths[index];
-    });
 
     const lenis = new Lenis({ autoRaf: false, lerp: 0.1 });
     const updateScrollTrigger = () => ScrollTrigger.update();
@@ -203,7 +215,7 @@ function Hero() {
 
         // Timeline positions are percentages of the full pinned scroll distance.
         timeline
-          .to(sequence, { frame: sequenceFramePaths.length - 1, duration: 100, ease: "none", onUpdate: requestDraw }, 0)
+          .to(sequence, { frame: sequenceFramePaths.length - 1, duration: 100, ease: "none", onUpdate: () => { requestDraw(); requestSequenceWindow(); } }, 0)
           .to(cue, { autoAlpha: 0, duration: 9 }, 10)
           .to(left, { opacity: 0.68, x: -contentShift, duration: 21 }, 17)
           .to(right, { opacity: 0.68, x: contentShift, duration: 21 }, 17)
@@ -224,10 +236,7 @@ function Hero() {
       media.revert();
       disposed = true;
       resizeObserver.disconnect();
-      frameImages.forEach((image) => {
-        image.onload = null;
-        image.src = "";
-      });
+      frameBuffer.dispose();
       gsap.ticker.remove(tick);
       lenis.off("scroll", updateScrollTrigger);
       lenis.destroy();

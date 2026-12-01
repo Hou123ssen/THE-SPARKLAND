@@ -1,16 +1,29 @@
 import { defineConfig } from "@playwright/test";
+import { tmpdir } from "node:os";
+import path from "node:path";
+
+const evidenceDir = path.resolve(
+  process.env.SPARKLAND_PERF_EVIDENCE_DIR || path.join(tmpdir(), "sparkland-playwright-evidence"),
+);
+const projectRoot = path.resolve(".");
+const relativeEvidencePath = path.relative(projectRoot, evidenceDir);
+
+if (relativeEvidencePath !== ".." && !relativeEvidencePath.startsWith(`..${path.sep}`) && !path.isAbsolute(relativeEvidencePath)) {
+  throw new Error("Playwright evidence must be written outside the application worktree to avoid Vite watcher reloads.");
+}
 
 export default defineConfig({
   testDir: "./tests/e2e",
   globalSetup: "./tests/e2e/global-setup.js",
+  outputDir: evidenceDir,
   timeout: 90_000,
   expect: { timeout: 8_000 },
   fullyParallel: false,
   workers: 1,
-  reporter: [["list"], ["html", { outputFolder: "playwright-report", open: "never" }]],
+  reporter: [["list"], ["html", { outputFolder: `${evidenceDir}-report`, open: "never" }]],
   use: {
     baseURL: process.env.PLAYWRIGHT_BASE_URL || "http://127.0.0.1:8123",
-    launchOptions: { executablePath: "C:/Program Files/Google/Chrome/Application/chrome.exe" },
+    channel: "chrome",
     trace: "retain-on-failure",
     video: "on-first-retry",
     screenshot: "only-on-failure",
