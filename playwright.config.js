@@ -9,7 +9,7 @@ export default defineConfig({
   workers: 1,
   reporter: [["list"], ["html", { outputFolder: "playwright-report", open: "never" }]],
   use: {
-    baseURL: "http://127.0.0.1:8123",
+    baseURL: process.env.PLAYWRIGHT_BASE_URL || "http://127.0.0.1:8123",
     launchOptions: { executablePath: "C:/Program Files/Google/Chrome/Application/chrome.exe" },
     trace: "retain-on-failure",
     video: "on-first-retry",

@@ -439,6 +439,16 @@ class CartTest extends TestCase
         }
     }
 
+    public function test_cart_read_is_session_blocked_for_authoritative_mutation_recovery(): void
+    {
+        $route = app('router')->getRoutes()->getByName('cart.show');
+
+        $this->assertNotNull($route);
+        $this->assertContains('web', $route->middleware());
+        $this->assertSame(45, $route->locksFor(), 'The session lock lease is a best-effort coordinator, not the correctness boundary.');
+        $this->assertSame(5, $route->waitsFor(), 'Recovery reads must not wait longer than their caller timeout budget.');
+    }
+
     /** @return array{Product, ProductVariant, Sku} */
     private function sellableSku(
         int $price = 10000,

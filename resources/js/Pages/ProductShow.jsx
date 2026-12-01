@@ -9,6 +9,7 @@ import {
 } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import Navbar from "../Components/Navbar.jsx";
+import SparklandActivityLoader from "../Components/Commerce/SparklandActivityLoader.jsx";
 import { useCommerce } from "../Components/Commerce/CommerceProvider.jsx";
 import { consumeProductTransition, motionIsReduced, productTransitionName } from "../Components/ProductMotion.js";
 import { MOTION, addScrollTrack, scrollScene, useScrubScenes } from "../Components/StorefrontMotion.js";
@@ -196,7 +197,7 @@ function Gallery({ media, name, product }) {
   );
 }
 
-function AddToCart({ disabled, className = "", onClick }) {
+function AddToCart({ disabled, loading = false, className = "", onClick }) {
   return (
     <button
       type="button"
@@ -204,8 +205,8 @@ function AddToCart({ disabled, className = "", onClick }) {
       onClick={onClick}
       className={`motion-press flex min-h-14 items-center justify-between bg-[#0057c8] px-5 text-[.65rem] font-bold uppercase tracking-[.16em] text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0057c8] focus-visible:ring-offset-4 enabled:hover:bg-[#111111] disabled:cursor-not-allowed disabled:bg-[#d6d6d3] disabled:text-[#111111]/55 ${className}`}
     >
-      <span>Add to cart</span>
-      <ShoppingBag size={18} />
+      <span>{loading ? "Adding to bag" : "Add to cart"}</span>
+      {loading ? <SparklandActivityLoader size="sm" label="Adding to bag" /> : <ShoppingBag size={18} />}
     </button>
   );
 }
@@ -526,6 +527,7 @@ export default function ProductShow({
               <div data-motion-controls className="hidden lg:block">
                 <AddToCart
                 disabled={!selectedSku?.can_purchase || bagLoading}
+                loading={bagLoading}
                 className="mt-4 w-full"
                 onClick={addToBag}
                 />
@@ -567,7 +569,7 @@ export default function ProductShow({
           ) : null}
         </div>
         <div data-motion-sticky className="fixed inset-x-0 bottom-0 z-40 border-t border-[#111111]/15 bg-white px-4 pb-[calc(0.75rem+env(safe-area-inset-bottom))] pt-3 lg:hidden">
-          <AddToCart disabled={!selectedSku?.can_purchase || bagLoading} className="w-full" onClick={addToBag} />
+          <AddToCart disabled={!selectedSku?.can_purchase || bagLoading} loading={bagLoading} className="w-full" onClick={addToBag} />
         </div>
       </main>
     </>

@@ -12,7 +12,7 @@ use Illuminate\Support\Str;
     'order_number', 'cart_id', 'user_id', 'customer_name', 'customer_phone', 'customer_email',
     'address_line1', 'address_line2', 'city', 'country_code', 'currency',
     'merchandise_subtotal_minor', 'discount_minor', 'shipping_minor', 'total_minor',
-    'coupon_code', 'shipping_zone_code', 'payment_method', 'status', 'payment_status', 'placed_at',
+    'coupon_code', 'shipping_zone_code', 'payment_method', 'status', 'payment_status', 'placed_at', 'checkout_attempt_id',
 ])]
 class Order extends Model
 {
@@ -50,6 +50,11 @@ class Order extends Model
     public function items(): HasMany
     {
         return $this->hasMany(OrderItem::class);
+    }
+
+    public function checkoutAttempt(): BelongsTo
+    {
+        return $this->belongsTo(CheckoutAttempt::class);
     }
 
     protected function casts(): array
