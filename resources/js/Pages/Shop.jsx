@@ -5,6 +5,7 @@ import { ArrowLeft, ArrowRight, ArrowUpRight, SlidersHorizontal } from "lucide-r
 import Navbar from "../Components/Navbar.jsx";
 import { SHOP_PRESENTATION_CONTENT, SHOP_PRESENTATION_SLOTS } from "../Components/ShopPresentationSlots.jsx";
 import StorefrontProductCard from "../Components/StorefrontProductCard.jsx";
+import ResponsivePublicImage from "../Components/ResponsivePublicImage.jsx";
 import MotionLink from "../Components/MotionLink.jsx";
 import { MOTION, addScrollTrack, reducedMotion, scrollScene, useScrubScenes, useStorefrontEntrance } from "../Components/StorefrontMotion.js";
 
@@ -24,7 +25,7 @@ function FilterSelect({ name, label, options, value }) {
 }
 
 function CampaignImage({ slot, imageClassName = "", eager = false }) {
-  return <img src={slot.src} alt={slot.alt} className={`h-full w-full ${imageClassName}`} loading={eager ? "eager" : "lazy"} />;
+  return <ResponsivePublicImage src={slot.src} alt={slot.alt} className={`h-full w-full ${imageClassName}`} sizes={slot.sizes || "100vw"} loading={eager ? "eager" : "lazy"} fetchPriority={eager && slot.priority ? "high" : "auto"} />;
 }
 
 function TextLink({ children, href = "#catalogue", inverted = false }) {

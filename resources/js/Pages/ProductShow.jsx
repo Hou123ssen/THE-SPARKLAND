@@ -11,6 +11,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import Navbar from "../Components/Navbar.jsx";
 import SparklandActivityLoader from "../Components/Commerce/SparklandActivityLoader.jsx";
 import { useCommerce } from "../Components/Commerce/CommerceProvider.jsx";
+import { publicImageSrcSet, publicImageWebpCandidates } from "../Components/ResponsivePublicImage.jsx";
 import { consumeProductTransition, motionIsReduced, productTransitionName } from "../Components/ProductMotion.js";
 import { MOTION, addScrollTrack, scrollScene, useScrubScenes } from "../Components/StorefrontMotion.js";
 
@@ -61,33 +62,34 @@ function resolveSku(variant, options, selections) {
   return candidates.length === 1 ? candidates[0] : null;
 }
 
-function Media({ item, name, eager = false }) {
+function Media({ item, name, eager = false, sizes = "(min-width:1024px) 52vw, 100vw" }) {
   const responsive = item?.responsive,
     fallback = responsive?.fallback ?? [],
     source = fallback.at(-1);
   if (!source) return <div className="h-full w-full bg-[#f1f1ee]" />;
-  const srcset = (items) =>
-    items.filter((image) => Number.isFinite(Number(image.width)) && Number(image.width) > 0).map((image) => `${image.url} ${Number(image.width)}w`).join(", ");
+  const webp = responsive?.webp?.length ? responsive.webp : publicImageWebpCandidates(source.url);
   return (
     <picture className="block h-full w-full">
       {responsive?.avif?.length ? (
         <source
           type="image/avif"
-          srcSet={srcset(responsive.avif)}
-          sizes="(min-width:1024px) 52vw, 100vw"
+          srcSet={publicImageSrcSet(responsive.avif)}
+          sizes={sizes}
         />
       ) : null}
-      {responsive?.webp?.length ? (
+      {webp.length ? (
         <source
           type="image/webp"
-          srcSet={srcset(responsive.webp)}
-          sizes="(min-width:1024px) 52vw, 100vw"
+          srcSet={publicImageSrcSet(webp)}
+          sizes={sizes}
         />
       ) : null}
       <img
         src={source.url}
-        srcSet={srcset(fallback)}
-        sizes="(min-width:1024px) 52vw, 100vw"
+        srcSet={publicImageSrcSet(fallback)}
+        sizes={sizes}
+        width={source.width}
+        height={source.height}
         alt={item.alt || name}
         loading={eager ? "eager" : "lazy"}
         fetchpriority={eager ? "high" : "auto"}
@@ -187,7 +189,7 @@ function Gallery({ media, name, product }) {
               aria-current={itemIndex === index ? "true" : undefined}
               className={`motion-press h-16 w-20 shrink-0 overflow-hidden border bg-[#f1f2ee] transition-[transform,border-color] duration-[180ms] hover:-translate-y-0.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0057c8] sm:h-20 sm:w-28 lg:h-28 lg:w-40 ${itemIndex === index ? "border-2 border-[#0057c8]" : "border-[#111111]/15"}`}
             >
-              <Media item={item} name="" />
+              <Media item={item} name="" sizes="160px" />
             </button>
           ))}
         </div>
