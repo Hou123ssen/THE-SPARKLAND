@@ -31,11 +31,11 @@ test.describe("Signal Build browser review", () => {
     const moments = [35, 140, 330, 560, 850, 1120];
     for (let i = 0; i < keyframes.length; i++) {
       await page.waitForTimeout(i === 0 ? moments[i] : moments[i] - moments[i - 1]);
-      await page.screenshot({ path: `test-results/visual-qa/loader-signal-${info.project.name === "mobile-390" ? "390" : "1440"}-${keyframes[i]}.png` });
+      await page.screenshot({ path: info.outputPath(`loader-signal-${info.project.name === "mobile-390" ? "390" : "1440"}-${keyframes[i]}.png`) });
     }
     await expect(loader).toBeHidden({ timeout: 6000 });
     await page.waitForTimeout(450);
-    if (keyframes.length) await page.screenshot({ path: `test-results/visual-qa/loader-signal-${info.project.name === "mobile-390" ? "390" : "1440"}-home.png` });
+    if (keyframes.length) await page.screenshot({ path: info.outputPath(`loader-signal-${info.project.name === "mobile-390" ? "390" : "1440"}-home.png`) });
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy();
     for (const path of ["/shop", "/collections", "/products/axis-01", "/bag"]) {
       await page.goto(path);
@@ -83,7 +83,7 @@ test.describe("Signal Build browser review", () => {
       }
       return { complete: img.complete, naturalWidth: img.naturalWidth, naturalHeight: img.naturalHeight, decode, fetch: { status: response.status, contentType: response.headers.get("content-type"), contentLength, bodyBytes: blob.size }, bitmap, bitmapError };
     });
-    await page.screenshot({ path: "test-results/visual-qa/loader-logo-direct-asset.png" });
+    await page.screenshot({ path: info.outputPath("loader-logo-direct-asset.png") });
     // Direct image-document navigation causes Chrome to probe /favicon.ico; keep that diagnostic
     // separate from the storefront document's own console/runtime checks.
     const directAssetConsole = errors.splice(0);
@@ -164,7 +164,7 @@ test.describe("Signal Build browser review", () => {
     await expect(logo).toHaveCount(0);
     await expect(page.locator("#sparkland-app-shell")).toBeVisible();
     await expect(page.getByRole("button", { name: /open shopping bag/i })).toBeVisible();
-    await page.screenshot({ path: "test-results/visual-qa/loader-reduced-motion-home.png" });
+    await page.screenshot({ path: info.outputPath("loader-reduced-motion-home.png") });
     const lifecycle = await page.evaluate(() => window.__logoLifecycle);
     console.log("SIGNAL_LOGO_LIFECYCLE", JSON.stringify(lifecycle));
     console.log("SIGNAL_NETWORK_FAILURES", JSON.stringify(failedResponses));

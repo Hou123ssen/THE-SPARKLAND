@@ -5,7 +5,7 @@ test("normal-speed Signal Build perceptibility capture", async ({ browser }, inf
   test.setTimeout(45_000);
   const viewportName = info.project.name === "mobile-390" ? "390" : "1440";
   const viewport = viewportName === "390" ? { width: 390, height: 844 } : { width: 1440, height: 1200 };
-  const output = "C:/tmp/signal-build-human-review";
+  const output = info.outputPath("signal-human-review");
   await mkdir(output, { recursive: true });
   const context = await browser.newContext({ viewport, deviceScaleFactor: 1, isMobile: viewportName === "390", hasTouch: viewportName === "390", reducedMotion: "no-preference", recordVideo: { dir: output, size: viewport } });
   const qaPage = await context.newPage();

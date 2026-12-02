@@ -23,6 +23,10 @@ async function attach(info, errors, responses) {
   await info.attach("runtime-findings.json", { body: JSON.stringify({ consoleErrorsAndWarnings: errors, failedServerResponses: responses }, null, 2), contentType: "application/json" });
 }
 
+function evidencePath(filename) {
+  return test.info().outputPath(filename);
+}
+
 function resetVisualQaInventory() {
   const worktree = realpathSync(process.cwd());
   const expectedDatabase = path.join(worktree, "database", "visual-qa.sqlite");
@@ -77,13 +81,13 @@ test.describe("Sparkland storefront responsive smoke", () => {
     await expect(loader).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy();
     if (["mobile-390", "desktop-1440"].includes(test.info().project.name)) {
-      await page.screenshot({ path: `test-results/visual-qa/loader-${test.info().project.name}-start.png` });
+      await page.screenshot({ path: evidencePath(`loader-${test.info().project.name}-start.png`) });
       await page.waitForTimeout(120);
-      await page.screenshot({ path: `test-results/visual-qa/loader-${test.info().project.name}-progress.png` });
+      await page.screenshot({ path: evidencePath(`loader-${test.info().project.name}-progress.png`) });
     }
     await expect(loader).toBeHidden({ timeout: 6_000 });
     await expect(page.locator("body")).toBeVisible();
-    if (["mobile-390", "desktop-1440"].includes(test.info().project.name)) await page.screenshot({ path: `test-results/visual-qa/loader-${test.info().project.name}-complete.png` });
+    if (["mobile-390", "desktop-1440"].includes(test.info().project.name)) await page.screenshot({ path: evidencePath(`loader-${test.info().project.name}-complete.png`) });
     await page.goto("/shop");
     await expect(page.locator("[data-sparkland-initial-loader]")).toHaveCount(0);
   });
@@ -93,13 +97,13 @@ test.describe("Sparkland storefront responsive smoke", () => {
     observe(page, errors, responses);
     for (const [path, name] of [["/", "home"], ["/shop", "shop"], ["/collections", "collections"]]) {
       await page.goto(path); await healthy(page);
-      await page.screenshot({ path: `test-results/visual-qa/${name}-${test.info().project.name}.png`, fullPage: true });
+      await page.screenshot({ path: evidencePath(`${name}-${test.info().project.name}.png`), fullPage: true });
     }
     const link = page.locator('a[href^="/collections/"]').first();
-    if (await link.count()) { await link.click(); await healthy(page); await page.screenshot({ path: `test-results/visual-qa/collection-detail-${test.info().project.name}.png`, fullPage: true }); }
+    if (await link.count()) { await link.click(); await healthy(page); await page.screenshot({ path: evidencePath(`collection-detail-${test.info().project.name}.png`), fullPage: true }); }
     await page.goto("/products/axis-01"); await healthy(page);
     await expect(page.getByRole("button", { name: /add to cart|ajouter/i })).toBeVisible();
-    await page.screenshot({ path: `test-results/visual-qa/pdp-${test.info().project.name}.png`, fullPage: true });
+    await page.screenshot({ path: evidencePath(`pdp-${test.info().project.name}.png`), fullPage: true });
     await attach(test.info(), errors, responses);
   });
 
@@ -107,21 +111,21 @@ test.describe("Sparkland storefront responsive smoke", () => {
     const errors = [], responses = [];
     observe(page, errors, responses);
     await addProduct(page);
-    await page.screenshot({ path: `test-results/visual-qa/bag-drawer-${test.info().project.name}.png` });
+    await page.screenshot({ path: evidencePath(`bag-drawer-${test.info().project.name}.png`) });
     await page.goto("/bag");
     await expect(page.getByText(/passer la commande|checkout/i).first()).toBeVisible();
     await expect(page.getByText(/coupon code/i)).toHaveCount(0);
-    await page.screenshot({ path: `test-results/visual-qa/bag-${test.info().project.name}.png`, fullPage: true });
+    await page.screenshot({ path: evidencePath(`bag-${test.info().project.name}.png`), fullPage: true });
     await page.goto("/checkout");
     await expect(page.getByText("Livraison", { exact: true })).toBeVisible();
-    await page.screenshot({ path: `test-results/visual-qa/checkout-livraison-${test.info().project.name}.png`, fullPage: true });
+    await page.screenshot({ path: evidencePath(`checkout-livraison-${test.info().project.name}.png`), fullPage: true });
     const country = page.locator("button").filter({ hasText: /\+212|🇲🇦/ }).first();
-    if (await country.count()) { await country.click(); await page.screenshot({ path: `test-results/visual-qa/checkout-phone-countries-${test.info().project.name}.png`, fullPage: true }); await page.keyboard.press("Escape"); }
+    if (await country.count()) { await country.click(); await page.screenshot({ path: evidencePath(`checkout-phone-countries-${test.info().project.name}.png`), fullPage: true }); await page.keyboard.press("Escape"); }
     await fillDelivery(page);
     await page.getByRole("button", { name: /continuer/i }).click();
     await expect(page.getByText(/paiement/i).first()).toBeVisible();
     await expect(page.getByRole("heading", { name: /r[ée]capitulatif/i }).first()).toBeVisible();
-    await page.screenshot({ path: `test-results/visual-qa/checkout-paiement-${test.info().project.name}.png`, fullPage: true });
+    await page.screenshot({ path: evidencePath(`checkout-paiement-${test.info().project.name}.png`), fullPage: true });
     await page.getByRole("button", { name: /retour/i }).click();
     await expect(page.getByText("Livraison", { exact: true })).toBeVisible();
     await page.getByRole("button", { name: /continuer/i }).click();
@@ -130,7 +134,7 @@ test.describe("Sparkland storefront responsive smoke", () => {
     await expect(page.getByText(/coupon code/i)).toHaveCount(0);
     await expect(page.getByText(/Sous-total/i).first()).toBeVisible();
     await expect(page.getByText(/Livraison \(Maroc\)/i).first()).toBeVisible();
-    await page.screenshot({ path: `test-results/visual-qa/checkout-validation-${test.info().project.name}.png`, fullPage: true });
+    await page.screenshot({ path: evidencePath(`checkout-validation-${test.info().project.name}.png`), fullPage: true });
     await attach(test.info(), errors, responses);
   });
 
@@ -158,7 +162,7 @@ test.describe("Sparkland storefront responsive smoke", () => {
     expect(orderKeys).toHaveLength(1);
     expect(orderKeys[0]).toMatch(/^[0-9a-f-]{36}$/i);
     expect(await page.evaluate(() => window.scrollY)).toBe(0);
-    await page.screenshot({ path: `test-results/visual-qa/order-success-${test.info().project.name}.png`, fullPage: true });
+    await page.screenshot({ path: evidencePath(`order-success-${test.info().project.name}.png`), fullPage: true });
     await attach(test.info(), errors, responses);
   });
 

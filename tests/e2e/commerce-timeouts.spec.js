@@ -1,6 +1,4 @@
 import { test, expect } from "@playwright/test";
-import { mkdir } from "node:fs/promises";
-import path from "node:path";
 import {
   COMMERCE_REQUEST_TIMEOUTS,
   commerceRequest,
@@ -8,7 +6,6 @@ import {
   placeOrder,
 } from "../../resources/js/lib/commerceApi.js";
 
-const evidenceDir = path.resolve("test-results/perf03");
 const timeoutProjects = new Set(["mobile-390", "desktop-1440"]);
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const json = (data, status = 200) => new Response(JSON.stringify(data), {
@@ -100,7 +97,6 @@ test.describe("real Chrome commerce timeout recovery", () => {
   test.beforeEach(({}, info) => test.skip(!timeoutProjects.has(info.project.name), "Real timeout recovery runs at 390px and 1440px."));
 
   test("a real Cart response below the read ceiling remains a normal successful load", async ({ page }, info) => {
-    await mkdir(evidenceDir, { recursive: true });
     const width = info.project.name === "desktop-1440" ? "1440" : "390";
     let cartGets = 0;
     let requestStarted = 0;
@@ -124,12 +120,11 @@ test.describe("real Chrome commerce timeout recovery", () => {
     expect(cartGets).toBe(1);
     expect(responseReleased - requestStarted).toBeGreaterThanOrEqual(1_500);
     expect(responseReleased - requestStarted).toBeLessThan(COMMERCE_REQUEST_TIMEOUTS.cartRead);
-    await page.screenshot({ path: path.join(evidenceDir, `cart-delayed-${width}-recovered.png`) });
+    await page.screenshot({ path: info.outputPath(`cart-delayed-${width}-recovered.png`) });
     console.log(`PERF03_CART_SLOW_SUCCESS ${JSON.stringify({ width, durationMs: responseReleased - requestStarted, cartGets, timedOut: false })}`);
   });
 
   test("Cart initialization timeout releases the loader and safe retry recovers", async ({ page }, info) => {
-    await mkdir(evidenceDir, { recursive: true });
     const width = info.project.name === "desktop-1440" ? "1440" : "390";
     const errors = [];
     const failed = [];
@@ -152,12 +147,12 @@ test.describe("real Chrome commerce timeout recovery", () => {
     const activityLoader = page.locator("[data-sparkland-activity-loader]");
     await expect(activityLoader).toBeVisible();
     await delay(900);
-    await page.screenshot({ path: path.join(evidenceDir, `cart-timeout-${width}-pending.png`) });
+    await page.screenshot({ path: info.outputPath(`cart-timeout-${width}-pending.png`) });
 
     await expect(page.getByRole("alert")).toContainText("plus de temps", { timeout: COMMERCE_REQUEST_TIMEOUTS.cartRead + 5_000 });
     const settledMs = Date.now() - startedAt;
     await expect(activityLoader).toHaveCount(0);
-    await page.screenshot({ path: path.join(evidenceDir, `cart-timeout-${width}-settled.png`) });
+    await page.screenshot({ path: info.outputPath(`cart-timeout-${width}-settled.png`) });
     expect(cartGets).toBe(1);
     await page.getByRole("button", { name: "Réessayer" }).click();
     await expect(page.getByText("Votre panier est vide.")).toBeVisible();
@@ -168,7 +163,6 @@ test.describe("real Chrome commerce timeout recovery", () => {
   });
 
   test("Quote timeout clears old totals and one explicit retry restores the authoritative quote", async ({ page }, info) => {
-    await mkdir(evidenceDir, { recursive: true });
     const width = info.project.name === "desktop-1440" ? "1440" : "390";
     const errors = [];
     let quoteRequests = 0;
@@ -190,7 +184,7 @@ test.describe("real Chrome commerce timeout recovery", () => {
     await add.click();
     await expect(page.getByRole("dialog")).toBeVisible({ timeout: COMMERCE_REQUEST_TIMEOUTS.quote + 10_000 });
     await expect(page.getByRole("dialog").getByRole("alert")).toContainText("plus de temps", { timeout: COMMERCE_REQUEST_TIMEOUTS.quote + 5_000 });
-    await page.screenshot({ path: path.join(evidenceDir, `quote-timeout-${width}-settled.png`) });
+    await page.screenshot({ path: info.outputPath(`quote-timeout-${width}-settled.png`) });
     expect(addRequests).toBe(1);
     expect(quoteRequests).toBe(1);
     const checkout = page.getByRole("dialog").getByRole("button", { name: /continue to checkout/i });
@@ -202,7 +196,7 @@ test.describe("real Chrome commerce timeout recovery", () => {
     expect(quoteRequests).toBe(2);
     expect(errors).toEqual([]);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-    await page.screenshot({ path: path.join(evidenceDir, `quote-timeout-${width}-recovered.png`) });
+    await page.screenshot({ path: info.outputPath(`quote-timeout-${width}-recovered.png`) });
     console.log(`PERF03_QUOTE_RECOVERY ${JSON.stringify({ width, configuredMs: COMMERCE_REQUEST_TIMEOUTS.quote, quoteRequests, addRequests, staleQuoteShown: false, retryRecovered: true, consoleErrors: errors })}`);
   });
 
