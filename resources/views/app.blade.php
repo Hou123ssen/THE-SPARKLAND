@@ -7,7 +7,6 @@
         <meta name="description" content="The Sparkland fashion eyewear campaign.">
         <title inertia>The Sparkland</title>
         <link rel="icon" href="/images/sparkland-logo.png">
-        <link rel="preload" as="image" href="/images/sparkland-logo.png" fetchpriority="high">
         @viteReactRefresh
         @vite('resources/js/app.jsx')
         @inertiaHead
