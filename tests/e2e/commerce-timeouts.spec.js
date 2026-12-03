@@ -204,8 +204,10 @@ test.describe("real Chrome commerce timeout recovery", () => {
     test.skip(info.project.name !== "mobile-390", "Cart mutation timeout recovery runs once at the primary mobile width.");
     const errors = [];
     let mutationRequests = 0;
+    let cartReads = 0;
     page.on("pageerror", (error) => errors.push(error.message));
     page.on("console", (message) => { if (message.type() === "error") errors.push(message.text()); });
+    page.on("request", (request) => { if (new URL(request.url()).pathname === "/cart" && request.method() === "GET") cartReads += 1; });
     await page.route("**/cart/items", async (route) => {
       if (route.request().method() !== "POST") return route.continue();
       mutationRequests += 1;
@@ -216,7 +218,10 @@ test.describe("real Chrome commerce timeout recovery", () => {
       await route.fulfill({ response }).catch(() => {});
     });
 
+    const initialCart = page.waitForResponse((response) => new URL(response.url()).pathname === "/cart" && response.request().method() === "GET");
     await page.goto("/products/axis-01", { waitUntil: "domcontentloaded" });
+    await initialCart;
+    const readsBeforeMutation = cartReads;
     const add = page.getByRole("button", { name: /add to cart/i }).first();
     await expect(add).toBeEnabled();
     await add.click();
@@ -226,6 +231,7 @@ test.describe("real Chrome commerce timeout recovery", () => {
     await expect(dialog).toBeVisible({ timeout: COMMERCE_REQUEST_TIMEOUTS.cartMutation + 10_000 });
     await expect(dialog.getByRole("alert")).toContainText("vérifié après une réponse tardive");
     expect(mutationRequests).toBe(1);
+    expect(cartReads - readsBeforeMutation).toBe(1);
     await expect(dialog.getByText("AXIS 01", { exact: false }).first()).toBeVisible();
     await expect(dialog.getByRole("button", { name: /continue to checkout/i })).toBeEnabled();
     expect(errors).toEqual([]);

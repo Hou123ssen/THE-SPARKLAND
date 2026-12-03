@@ -68,8 +68,295 @@ async function fillDelivery(page) {
   await page.locator("#customer_phone").fill(qaPhone);
 }
 
+function deferred() {
+  let resolve;
+  const promise = new Promise((done) => { resolve = done; });
+  return { promise, resolve };
+}
+
+async function seedAxisCart(page) {
+  await addProduct(page);
+  const drawer = page.getByRole("dialog");
+  await expect(drawer.getByRole("button", { name: /continue to checkout/i })).toBeEnabled();
+  await drawer.locator("header").getByRole("button", { name: "Close shopping bag" }).click();
+}
+
 test.describe("Sparkland storefront responsive smoke", () => {
   test.beforeEach(() => resetVisualQaInventory());
+
+  test("late initial Cart hydration cannot replace a newer mutation Cart", async ({ page }, info) => {
+    test.skip(info.project.name !== "mobile-390", "Deterministic Cart generation race runs at 390px.");
+    await seedAxisCart(page);
+
+    const staleReadFetched = deferred();
+    const releaseStaleRead = deferred();
+    const staleReadResponse = page.waitForResponse((response) => new URL(response.url()).pathname === "/cart" && response.request().method() === "GET");
+    let holdFirstRead = true;
+    let cartReads = 0;
+    let quotes = 0;
+    page.on("request", (request) => {
+      const url = new URL(request.url());
+      if (url.pathname === "/cart" && request.method() === "GET") cartReads += 1;
+      if (url.pathname === "/cart/quote" && request.method() === "POST") quotes += 1;
+    });
+    await page.route("**/cart", async (route) => {
+      if (route.request().method() !== "GET" || !holdFirstRead) return route.continue();
+      holdFirstRead = false;
+      const response = await route.fetch();
+      staleReadFetched.resolve();
+      await releaseStaleRead.promise;
+      await route.fulfill({ response });
+    });
+
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await staleReadFetched.promise;
+    const mutationQuote = page.waitForResponse((response) => new URL(response.url()).pathname === "/cart/quote" && response.request().method() === "POST");
+    await page.getByRole("button", { name: /add to cart|ajouter/i }).first().click();
+    expect((await mutationQuote).status()).toBe(200);
+    const drawer = page.getByRole("dialog");
+    await expect(drawer.locator("output")).toHaveText("2");
+    await expect(drawer.getByRole("button", { name: /continue to checkout/i })).toBeEnabled();
+    expect(cartReads).toBe(1);
+    expect(quotes).toBe(1);
+
+    releaseStaleRead.resolve();
+    expect((await staleReadResponse).status()).toBe(200);
+    await page.waitForLoadState("networkidle");
+    await expect(drawer.locator("output")).toHaveText("2");
+    expect(quotes).toBe(1);
+  });
+
+  test("late old Quote cannot replace the Quote for a newer mutation Cart", async ({ page }, info) => {
+    test.skip(info.project.name !== "mobile-390", "Deterministic Quote generation race runs at 390px.");
+    await seedAxisCart(page);
+
+    const staleQuoteFetched = deferred();
+    const releaseStaleQuote = deferred();
+    const staleQuoteDelivered = deferred();
+    let staleQuoteStatus = null;
+    let holdFirstQuote = true;
+    let quoteCalls = 0;
+    page.on("request", (request) => {
+      if (new URL(request.url()).pathname === "/cart/quote" && request.method() === "POST") quoteCalls += 1;
+    });
+    await page.route("**/cart/quote", async (route) => {
+      if (route.request().method() !== "POST") return route.continue();
+      if (holdFirstQuote) {
+        holdFirstQuote = false;
+        const response = await route.fetch();
+        staleQuoteStatus = response.status();
+        staleQuoteFetched.resolve();
+        await releaseStaleQuote.promise;
+        await route.fulfill({ response });
+        staleQuoteDelivered.resolve();
+        return;
+      }
+      await route.continue();
+    });
+
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await staleQuoteFetched.promise;
+    const mutationQuote = page.waitForResponse((response) => new URL(response.url()).pathname === "/cart/quote" && response.request().method() === "POST");
+    await page.getByRole("button", { name: /add to cart|ajouter/i }).first().click();
+    expect((await mutationQuote).status()).toBe(200);
+    const drawer = page.getByRole("dialog");
+    await expect(drawer.locator("output")).toHaveText("2");
+    await expect(drawer.getByRole("button", { name: /continue to checkout/i })).toBeEnabled();
+    const currentSummary = await drawer.locator("footer").textContent();
+    expect(quoteCalls).toBe(2);
+
+    releaseStaleQuote.resolve();
+    await staleQuoteDelivered.promise;
+    expect(staleQuoteStatus).toBe(200);
+    await page.waitForLoadState("networkidle");
+    await expect(drawer.locator("output")).toHaveText("2");
+    await expect.poll(() => drawer.locator("footer").textContent()).toBe(currentSummary);
+    expect(quoteCalls).toBe(2);
+  });
+
+  test("uncertain mutation reconciliation supersedes an older pending Cart read", async ({ page }, info) => {
+    test.skip(info.project.name !== "mobile-390", "Deterministic uncertain-recovery race runs at 390px.");
+    await seedAxisCart(page);
+
+    const staleReadFetched = deferred();
+    const releaseStaleRead = deferred();
+    let holdFirstRead = true;
+    let cartReads = 0;
+    let mutationRequests = 0;
+    let quoteRequests = 0;
+    page.on("request", (request) => {
+      const url = new URL(request.url());
+      if (url.pathname === "/cart" && request.method() === "GET") cartReads += 1;
+      if (url.pathname === "/cart/quote" && request.method() === "POST") quoteRequests += 1;
+      if (url.pathname === "/cart/items" && request.method() === "POST") mutationRequests += 1;
+    });
+    await page.route("**/cart", async (route) => {
+      if (route.request().method() !== "GET" || !holdFirstRead) return route.continue();
+      holdFirstRead = false;
+      const response = await route.fetch();
+      staleReadFetched.resolve();
+      await releaseStaleRead.promise;
+      await route.fulfill({ response });
+    });
+    await page.route("**/cart/items", async (route) => {
+      if (route.request().method() !== "POST") return route.continue();
+      await route.fetch();
+      await route.abort("failed");
+    });
+
+    const staleReadResponse = page.waitForResponse((response) => new URL(response.url()).pathname === "/cart" && response.request().method() === "GET");
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await staleReadFetched.promise;
+    const reconciliationRead = expect.poll(() => cartReads).toBe(2);
+    const reconciliationQuote = page.waitForResponse((response) => new URL(response.url()).pathname === "/cart/quote" && response.request().method() === "POST");
+    await page.getByRole("button", { name: /add to cart|ajouter/i }).first().click();
+    await reconciliationRead;
+    expect((await reconciliationQuote).status()).toBe(200);
+    const drawer = page.getByRole("dialog");
+    await expect(drawer.getByRole("alert")).toContainText(/vérifié après une réponse tardive/i);
+    await expect(drawer.locator("output")).toHaveText("2");
+    await expect(drawer.getByRole("button", { name: /continue to checkout/i })).toBeEnabled();
+    const currentSummary = await drawer.locator("footer").textContent();
+    expect(mutationRequests).toBe(1);
+    expect(cartReads).toBe(2);
+    expect(quoteRequests).toBe(1);
+
+    releaseStaleRead.resolve();
+    expect((await staleReadResponse).status()).toBe(200);
+    await page.waitForLoadState("networkidle");
+    await expect(drawer.locator("output")).toHaveText("2");
+    await expect.poll(() => drawer.locator("footer").textContent()).toBe(currentSummary);
+    expect(mutationRequests).toBe(1);
+    expect(cartReads).toBe(2);
+    expect(quoteRequests).toBe(1);
+  });
+
+  test("successful Cart mutations use their returned Cart without a follow-up read", async ({ page }, info) => {
+    test.skip(!["mobile-390", "desktop-1440"].includes(info.project.name), "Focused Cart mutation request coverage runs at 390px and 1440px.");
+    const apiRequests = [];
+    const errors = [];
+    const responses = [];
+    observe(page, errors, responses);
+    page.on("request", (request) => {
+      const url = new URL(request.url());
+      if (["/cart", "/cart/quote", "/cart/items", "/cart/items/"].some((path) => url.pathname === path || url.pathname.startsWith(`${path}/`))) {
+        apiRequests.push(`${request.method()} ${url.pathname}`);
+      }
+    });
+
+    const waitForCartResponse = () => page.waitForResponse((response) => new URL(response.url()).pathname === "/cart" && response.request().method() === "GET");
+    const waitForQuoteResponse = () => page.waitForResponse((response) => new URL(response.url()).pathname === "/cart/quote" && response.request().method() === "POST");
+    const expectRequests = (expected) => {
+      expect(apiRequests.splice(0)).toEqual(expected);
+    };
+    const expectMutationRequests = (method, remaining) => {
+      const actual = apiRequests.splice(0);
+      expect(actual).toHaveLength(remaining.length + 1);
+      expect(actual[0]).toMatch(new RegExp(`^${method} /cart/items/\\d+$`));
+      expect(actual.slice(1)).toEqual(remaining);
+    };
+
+    const initialCart = waitForCartResponse();
+    await page.goto("/products/axis-01");
+    await initialCart;
+    await expect.poll(() => apiRequests).toEqual(["GET /cart"]);
+    apiRequests.length = 0;
+    await healthy(page);
+    const addAxisQuote = waitForQuoteResponse();
+    await page.getByRole("button", { name: /add to cart|ajouter/i }).first().click();
+    expect((await addAxisQuote).status()).toBe(200);
+    const drawer = page.getByRole("dialog");
+    await expect(drawer.getByRole("button", { name: /continue to checkout/i })).toBeEnabled();
+    expectRequests(["POST /cart/items", "POST /cart/quote"]);
+
+    await drawer.locator("header").getByRole("button", { name: "Close shopping bag" }).click();
+    const line02Cart = waitForCartResponse();
+    const line02Quote = waitForQuoteResponse();
+    await page.goto("/products/line-02");
+    await Promise.all([line02Cart, line02Quote]);
+    expectRequests(["GET /cart", "POST /cart/quote"]);
+    const addLine02Quote = waitForQuoteResponse();
+    await page.getByRole("button", { name: /add to cart|ajouter/i }).first().click();
+    expect((await addLine02Quote).status()).toBe(200);
+    await expect(page.getByRole("dialog").getByRole("button", { name: /continue to checkout/i })).toBeEnabled();
+    expectRequests(["POST /cart/items", "POST /cart/quote"]);
+
+    const bagCart = waitForCartResponse();
+    const bagQuote = waitForQuoteResponse();
+    await page.getByRole("dialog").getByRole("button", { name: /continue to checkout/i }).click();
+    await Promise.all([bagCart, bagQuote]);
+    await expect(page.getByText(/passer la commande/i)).toBeVisible();
+    expectRequests(["GET /cart", "POST /cart/quote"]);
+
+    const checkoutCart = waitForCartResponse();
+    const checkoutQuote = waitForQuoteResponse();
+    await page.getByRole("button", { name: /passer la commande/i }).click();
+    await Promise.all([checkoutCart, checkoutQuote]);
+    await expect(page.getByLabel(/Nom complet/i)).toBeVisible();
+    expectRequests(["GET /cart", "POST /cart/quote"]);
+
+    const bagAgainCart = waitForCartResponse();
+    const bagAgainQuote = waitForQuoteResponse();
+    await page.goto("/bag");
+    await Promise.all([bagAgainCart, bagAgainQuote]);
+    expectRequests(["GET /cart", "POST /cart/quote"]);
+    const axisLine = page.locator("article").filter({ hasText: "Axis 01" });
+    const updateQuote = waitForQuoteResponse();
+    await axisLine.getByRole("button", { name: "Increase quantity" }).click();
+    expect((await updateQuote).status()).toBe(200);
+    await expect(axisLine.locator("output")).toHaveText("2");
+    expectMutationRequests("PATCH", ["POST /cart/quote"]);
+
+    const removeAxisQuote = waitForQuoteResponse();
+    await axisLine.getByRole("button", { name: "Remove Axis 01" }).click();
+    expect((await removeAxisQuote).status()).toBe(200);
+    await expect(page.getByRole("heading", { name: "Line 02" })).toBeVisible();
+    expectMutationRequests("DELETE", ["POST /cart/quote"]);
+
+    const removeLast = page.waitForResponse((response) => new URL(response.url()).pathname.startsWith("/cart/items/") && response.request().method() === "DELETE");
+    await page.getByRole("button", { name: "Remove Line 02" }).click();
+    expect((await removeLast).status()).toBe(200);
+    await expect(page.getByText("Votre panier est vide.")).toBeVisible();
+    expectMutationRequests("DELETE", []);
+    expect(errors).toEqual([]);
+    expect(responses).toEqual([]);
+  });
+
+  test("Quote failure after a successful mutation keeps Cart and clears the old total", async ({ page }, info) => {
+    test.skip(!["mobile-390", "desktop-1440"].includes(info.project.name), "Quote failure state is checked at 390px and 1440px.");
+    const apiRequests = [];
+    const errors = [];
+    const responses = [];
+    observe(page, errors, responses, {
+      expectedConsole: (message, location) => message.type() === "error" && location.includes("/cart/quote") && message.text().includes("503"),
+      expectedResponse: (response) => response.url().includes("/cart/quote") && response.status() === 503,
+    });
+    page.on("request", (request) => {
+      const url = new URL(request.url());
+      if (url.pathname === "/cart" || url.pathname === "/cart/quote" || url.pathname.startsWith("/cart/items")) apiRequests.push(`${request.method()} ${url.pathname}`);
+    });
+    const initialCart = page.waitForResponse((response) => new URL(response.url()).pathname === "/cart" && response.request().method() === "GET");
+    await page.goto("/products/axis-01");
+    await initialCart;
+    await page.getByRole("button", { name: /add to cart|ajouter/i }).first().click();
+    await expect(page.getByRole("dialog").getByRole("button", { name: /continue to checkout/i })).toBeEnabled();
+    apiRequests.length = 0;
+
+    await page.route("**/cart/quote", (route) => route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ message: "Quote temporarily unavailable." }) }));
+    const failedQuote = page.waitForResponse((response) => new URL(response.url()).pathname === "/cart/quote" && response.request().method() === "POST");
+    await page.getByRole("dialog").getByRole("button", { name: "Increase quantity" }).click();
+    expect((await failedQuote).status()).toBe(503);
+    const dialog = page.getByRole("dialog");
+    await expect(dialog.getByRole("alert")).toBeVisible();
+    await expect(dialog.getByText("Axis 01", { exact: false }).first()).toBeVisible();
+    await expect(dialog.locator("output")).toHaveText("2");
+    await expect(dialog.getByRole("button", { name: /continue to checkout/i })).toBeDisabled();
+    await expect(dialog).not.toContainText("MAD 275.00");
+    expect(apiRequests).toHaveLength(2);
+    expect(apiRequests[0]).toMatch(/^PATCH \/cart\/items\/\d+$/);
+    expect(apiRequests[1]).toBe("POST /cart/quote");
+    expect(errors).toEqual([]);
+  });
 
   test("initial optical-focus loader appears, hands off, and does not replay on Inertia navigation", async ({ page }) => {
     await page.route("**/images/hero-sequence/ezgif-frame-001.png", async (route) => {
