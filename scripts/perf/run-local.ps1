@@ -14,6 +14,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'process-policy.ps1')
+. (Join-Path $PSScriptRoot 'route-validation.ps1')
 function Assert-ExternalEvidencePath([string]$PathToCheck, [string]$WorktreeRoot) {
     $fullPath = [IO.Path]::GetFullPath($PathToCheck).TrimEnd('\')
     $rootPrefix = $WorktreeRoot.TrimEnd('\') + '\'
@@ -131,9 +132,7 @@ if (-not $hostAssessment.hostQuiescence) {
 
 if ($CacheMode -eq 'warm-inertia' -and -not $Flow) { throw 'Warm Inertia mode requires -Flow.' }
 if ($CacheMode -ne 'warm-inertia' -and $Flow) { throw '-Flow is only valid with -CacheMode warm-inertia.' }
-if ($CacheMode -ne 'warm-inertia' -and ($Routes.Count -eq 0 -or $Routes | Where-Object { $_ -notin @('home', 'shop', 'collections', 'pdp', 'bag', 'checkout') })) {
-    throw 'Routes must be selected from home, shop, collections, pdp, bag, checkout.'
-}
+if ($CacheMode -ne 'warm-inertia') { $Routes = (Resolve-SparklandPerfRoutes -Routes $Routes).Routes }
 
 New-Item -ItemType Directory -Force -Path $evidence | Out-Null
 $logOut = Join-Path $evidence "php-serve-$Port-stdout.log"
