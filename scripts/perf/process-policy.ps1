@@ -57,7 +57,80 @@ function Get-WorktreeDatabaseIdentity([string]$Worktree) {
     } catch { return [pscustomobject]@{ databaseConnection = 'sqlite'; databasePath = $null; databaseIsolationProven = $false } }
 }
 
-function Get-SparklandServerInventory([int[]]$ExcludePid = @()) {
+function Assert-ListenerIsNotRequestedPort(
+    [int]$Port,
+    [int]$ReportedPid,
+    [int]$RequestedPort
+) {
+    if ($Port -eq $RequestedPort) { throw "Requested measurement port $RequestedPort is occupied by listener PID $ReportedPid; refusing local measurement." }
+}
+
+function Get-UnresolvedListenerDisposition(
+    [string]$Address,
+    [int]$Port,
+    [int]$ReportedPid,
+    [int]$RequestedPort,
+    [string]$OwnerName,
+    [string]$EvidenceSource
+) {
+    Assert-ListenerIsNotRequestedPort -Port $Port -ReportedPid $ReportedPid -RequestedPort $RequestedPort
+
+    if ($OwnerName) {
+        $normalizedOwner = [IO.Path]::GetFileName($OwnerName.Trim().Trim('[', ']')).ToLowerInvariant()
+        if ($normalizedOwner -ne 'system') {
+            throw "Cannot safely identify non-target listener PID $ReportedPid on port $Port (owner '$OwnerName'); refusing local measurement."
+        }
+        return [pscustomobject]@{
+            kind = 'unrelatedSystemListener'
+            address = $Address
+            port = $Port
+            reportedPid = $ReportedPid
+            classification = 'UNRELATED_SYSTEM_LISTENER'
+            osClassification = $OwnerName.Trim().Trim('[', ']')
+            evidenceSource = $EvidenceSource
+        }
+    }
+
+    return [pscustomobject]@{
+        kind = 'unresolvedListener'
+        address = $Address
+        port = $Port
+        reportedPid = $ReportedPid
+        classification = 'UNRESOLVED_NON_TARGET_LISTENER'
+        evidenceSource = $EvidenceSource
+    }
+}
+
+function ConvertFrom-VerboseListenerOwnerEvidence([string[]]$Lines) {
+    $owners = @{}
+    $currentKey = $null
+    foreach ($line in @($Lines)) {
+        if ($line -match '^\s*TCP\s+(?<local>\S+)\s+(?<remote>\S+)\s+LISTENING\s+(?<pid>\d+)\s*$') {
+            $local = $Matches.local
+            $processId = [int]$Matches.pid
+            $portMatch = [regex]::Match($local, ':(?<port>\d+)$')
+            if ($portMatch.Success) { $currentKey = '{0}|{1}|{2}' -f $local, [int]$portMatch.Groups['port'].Value, $processId }
+            else { $currentKey = $null }
+            continue
+        }
+        if ($currentKey -and $line -match '^\s*\[(?<owner>[^\]]+)\]\s*$') {
+            $owners[$currentKey] = $Matches.owner
+            $currentKey = $null
+        }
+    }
+    return $owners
+}
+
+function Get-VerboseListenerOwnerEvidence {
+    # netstat -b requires elevation on Windows. Use it opportunistically only;
+    # the normal inventory remains usable when the OS withholds executable data.
+    $lines = @(netstat.exe -abnoq 2>$null)
+    if ($LASTEXITCODE -ne 0) { return @{} }
+    return ConvertFrom-VerboseListenerOwnerEvidence $lines
+}
+
+function Get-SparklandServerInventory([int]$RequestedPort, [int[]]$ExcludePid = @()) {
+    if ($RequestedPort -lt 1 -or $RequestedPort -gt 65535) { throw 'An explicit valid requested measurement port is required for listener inventory.' }
     $processes = @{}
     try { $processList = @(Get-CimInstance Win32_Process -ErrorAction Stop) }
     catch { throw "Cannot enumerate process identity safely; refusing local measurement: $($_.Exception.Message)" }
@@ -66,17 +139,34 @@ function Get-SparklandServerInventory([int[]]$ExcludePid = @()) {
     }
 
     $records = [Collections.Generic.List[object]]::new()
+    $unrelatedSystemListeners = [Collections.Generic.List[object]]::new()
+    $unresolvedListeners = [Collections.Generic.List[object]]::new()
+    $verboseOwnerEvidence = $null
+    $verboseOwnerEvidenceAttempted = $false
     $seen = @{}
     $netstatLines = @(netstat.exe -ano -p tcp 2>&1)
     if ($LASTEXITCODE -ne 0 -or $netstatLines.Count -eq 0) { throw 'Cannot enumerate listening-port ownership safely; refusing local measurement.' }
     foreach ($line in $netstatLines) {
-        if ($line -notmatch '^\s*TCP\s+\S+:(\d+)\s+\S+\s+LISTENING\s+(\d+)\s*$') { continue }
-        $port = [int]$Matches[1]
+        if ($line -notmatch '^\s*TCP\s+(\S+)\s+\S+\s+LISTENING\s+(\d+)\s*$') { continue }
+        $address = [string]$Matches[1]
         $listenerProcessId = [int]$Matches[2]
+        $portMatch = [regex]::Match($address, ':(\d+)$')
+        if (-not $portMatch.Success) { continue }
+        $port = [int]$portMatch.Groups[1].Value
         if ($ExcludePid -contains $listenerProcessId -or $seen.ContainsKey("$listenerProcessId`:$port")) { continue }
         $seen["$listenerProcessId`:$port"] = $true
+        Assert-ListenerIsNotRequestedPort -Port $port -ReportedPid $listenerProcessId -RequestedPort $RequestedPort
         $process = $processes[$listenerProcessId]
-        if (-not $process) { throw "Cannot resolve listener PID $listenerProcessId; refusing local measurement." }
+        if (-not $process) {
+            $ownerKey = '{0}|{1}|{2}' -f $address, $port, $listenerProcessId
+            if (-not $verboseOwnerEvidenceAttempted) { $verboseOwnerEvidence = Get-VerboseListenerOwnerEvidence; $verboseOwnerEvidenceAttempted = $true }
+            $ownerName = if ($verboseOwnerEvidence.ContainsKey($ownerKey)) { [string]$verboseOwnerEvidence[$ownerKey] } else { $null }
+            $evidenceSource = if ($ownerName) { 'netstat -abnoq' } else { 'netstat -ano -p tcp; PID absent from Win32_Process snapshot; no executable metadata available' }
+            $disposition = Get-UnresolvedListenerDisposition -Address $address -Port $port -ReportedPid $listenerProcessId -RequestedPort $RequestedPort -OwnerName $ownerName -EvidenceSource $evidenceSource
+            if ($disposition.kind -eq 'unrelatedSystemListener') { $unrelatedSystemListeners.Add($disposition) }
+            else { $unresolvedListeners.Add($disposition) }
+            continue
+        }
         if ($process.Name -notin @('php.exe', 'node.exe')) { continue }
 
         $commandLine = [string]$process.CommandLine
@@ -98,7 +188,11 @@ function Get-SparklandServerInventory([int[]]$ExcludePid = @()) {
             commandLine = $commandLine
         })
     }
-    return @($records.ToArray())
+    return [pscustomobject]@{
+        servers = @($records.ToArray())
+        unrelatedSystemListeners = @($unrelatedSystemListeners.ToArray())
+        unresolvedListeners = @($unresolvedListeners.ToArray())
+    }
 }
 
 function Get-SparklandHostAssessment(
@@ -106,6 +200,8 @@ function Get-SparklandHostAssessment(
     [string]$AuditRoot,
     [string]$AuditDatabasePath,
     [int]$RequestedPort,
+    [object[]]$UnrelatedSystemListeners = @(),
+    [object[]]$UnresolvedListeners = @(),
     [switch]$RequireQuiescentHost
 ) {
     function Format-ServerIdentity([object]$Server) {
@@ -133,6 +229,18 @@ function Get-SparklandHostAssessment(
         }
     }
     $classified = @($classified)
+    foreach ($listener in @($UnrelatedSystemListeners)) {
+        if ($listener.classification -ne 'UNRELATED_SYSTEM_LISTENER' -or -not $listener.address -or [int]$listener.port -eq $RequestedPort -or
+            [int]$listener.reportedPid -lt 1 -or [string]$listener.osClassification -cne 'System' -or [string]$listener.evidenceSource -cne 'netstat -abnoq') {
+            throw 'Invalid unrelated OS listener evidence; refusing local measurement.'
+        }
+    }
+    foreach ($listener in @($UnresolvedListeners)) {
+        if ($listener.classification -ne 'UNRESOLVED_NON_TARGET_LISTENER' -or -not $listener.address -or [int]$listener.port -eq $RequestedPort -or
+            [int]$listener.reportedPid -lt 1 -or -not $listener.evidenceSource) {
+            throw 'Invalid unresolved listener diagnostic; refusing local measurement.'
+        }
+    }
     $conflicts = @($classified | Where-Object classification -eq 'MEASUREMENT_CONFLICT')
     if ($conflicts.Count) {
         $conflictDetails = (@($conflicts | ForEach-Object { Format-ServerIdentity $_ }) -join '; ')
@@ -146,6 +254,8 @@ function Get-SparklandHostAssessment(
     return [pscustomobject]@{
         hostQuiescence = $quiescent
         competingProcesses = $classified
+        unrelatedSystemListeners = @($UnrelatedSystemListeners)
+        unresolvedListeners = @($UnresolvedListeners)
         validFor = [pscustomobject]@{
             harnessValidation = $true
             relativeLocalComparison = $quiescent

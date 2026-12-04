@@ -116,6 +116,17 @@ function assertHostAssessment(proof) {
     typeof proof.validFor.finalControlledBenchmark !== "boolean") {
     throw new Error("LOCAL LAB refused: host-quiescence assessment is missing from wrapper proof.");
   }
+  if (!Array.isArray(proof.unrelatedSystemListeners) || proof.unrelatedSystemListeners.some((entry) =>
+    entry.classification !== "UNRELATED_SYSTEM_LISTENER" || typeof entry.address !== "string" || !entry.address ||
+    !Number.isInteger(Number(entry.port)) || Number(entry.port) < 1 || Number(entry.port) > 65535 || Number(entry.port) === Number(proof.port) ||
+    !Number.isInteger(Number(entry.reportedPid)) || Number(entry.reportedPid) < 1 || entry.osClassification !== "System" ||
+    entry.evidenceSource !== "netstat -abnoq") ||
+    !Array.isArray(proof.unresolvedListeners) || proof.unresolvedListeners.some((entry) =>
+      entry.classification !== "UNRESOLVED_NON_TARGET_LISTENER" || typeof entry.address !== "string" || !entry.address ||
+      !Number.isInteger(Number(entry.port)) || Number(entry.port) < 1 || Number(entry.port) > 65535 || Number(entry.port) === Number(proof.port) ||
+      !Number.isInteger(Number(entry.reportedPid)) || Number(entry.reportedPid) < 1 || typeof entry.evidenceSource !== "string" || !entry.evidenceSource)) {
+    throw new Error("LOCAL LAB refused: OS listener diagnostics are missing, malformed, or overlap the requested port.");
+  }
   const hasContention = proof.competingProcesses.length > 0;
   if (proof.hostQuiescence === hasContention || proof.competingProcesses.some((entry) =>
     entry.classification !== "SAFE_ISOLATED_HOST_CONTENTION" || entry.databaseIsolationProven !== true || !entry.worktree)) {
@@ -426,6 +437,8 @@ async function recordPage({ browser, baseUrl, routeName, routePath, args, runInd
       cacheMode: modeLabel,
       hostQuiescence: args.environment === "local-lab" ? args.localProof.hostQuiescence : null,
       competingProcesses: args.environment === "local-lab" ? args.localProof.competingProcesses : [],
+      unrelatedSystemListeners: args.environment === "local-lab" ? args.localProof.unrelatedSystemListeners : [],
+      unresolvedListeners: args.environment === "local-lab" ? args.localProof.unresolvedListeners : [],
       sampleValidity: args.environment === "local-lab" ? args.localProof.validFor : { harnessValidation: true, relativeLocalComparison: null, finalControlledBenchmark: null },
       navigationValidation,
       runIndex,
@@ -506,6 +519,8 @@ async function runMeasurement(args) {
       : { serverModel: "pre-production deployment (stack not inferred)", expectedDeployment: args["expected-deployment"], deploymentHeader: args.deploymentHeader, deploymentIdentityVerified: true },
     hostQuiescence: args.environment === "local-lab" ? args.localProof.hostQuiescence : null,
     competingProcesses: args.environment === "local-lab" ? args.localProof.competingProcesses : [],
+    unrelatedSystemListeners: args.environment === "local-lab" ? args.localProof.unrelatedSystemListeners : [],
+    unresolvedListeners: args.environment === "local-lab" ? args.localProof.unresolvedListeners : [],
     sampleValidity: args.environment === "local-lab" ? args.localProof.validFor : { harnessValidation: true, relativeLocalComparison: null, finalControlledBenchmark: null },
     mode: args["cache-mode"],
     profile,
@@ -526,13 +541,17 @@ async function runSelfTest(args) {
   const internalEvidenceRejected = await evidenceDirectory({ "evidence-dir": path.join(gitInfo().root, "scripts", "perf", "must-not-write-evidence") }).then(() => false, (error) => error.message.includes("outside the worktree") || error.message.includes("inside the worktree"));
   if (!internalEvidenceRejected) throw new Error("Self-test failed to reject a worktree-internal evidence directory.");
   const safeContention = { classification: "SAFE_ISOLATED_HOST_CONTENTION", worktree: path.join(os.tmpdir(), "sparkland-other-worktree"), databaseIsolationProven: true };
-  assertHostAssessment({ hostQuiescence: true, competingProcesses: [], validFor: { harnessValidation: true, relativeLocalComparison: true, finalControlledBenchmark: true } });
-  assertHostAssessment({ hostQuiescence: false, competingProcesses: [safeContention], validFor: { harnessValidation: true, relativeLocalComparison: false, finalControlledBenchmark: false } });
+  const emptyListenerDiagnostics = { unrelatedSystemListeners: [], unresolvedListeners: [] };
+  assertHostAssessment({ hostQuiescence: true, competingProcesses: [], ...emptyListenerDiagnostics, validFor: { harnessValidation: true, relativeLocalComparison: true, finalControlledBenchmark: true } });
+  assertHostAssessment({ hostQuiescence: false, competingProcesses: [safeContention], ...emptyListenerDiagnostics, validFor: { harnessValidation: true, relativeLocalComparison: false, finalControlledBenchmark: false } });
+  assertHostAssessment({ hostQuiescence: true, competingProcesses: [], unrelatedSystemListeners: [{ classification: "UNRELATED_SYSTEM_LISTENER", address: "127.0.0.1", port: 49123, reportedPid: 32190, osClassification: "System", evidenceSource: "netstat -abnoq" }], unresolvedListeners: [], port: 8147, validFor: { harnessValidation: true, relativeLocalComparison: true, finalControlledBenchmark: true } });
   const invalidHostProofs = [
-    { hostQuiescence: false, competingProcesses: [safeContention], validFor: { harnessValidation: true } },
-    { hostQuiescence: false, competingProcesses: [safeContention], validFor: { harnessValidation: true, relativeLocalComparison: true, finalControlledBenchmark: false } },
-    { hostQuiescence: false, competingProcesses: [{ ...safeContention, classification: "MEASUREMENT_CONFLICT" }], validFor: { harnessValidation: true, relativeLocalComparison: false, finalControlledBenchmark: false } },
-    { hostQuiescence: false, competingProcesses: [{ ...safeContention, databaseIsolationProven: false }], validFor: { harnessValidation: true, relativeLocalComparison: false, finalControlledBenchmark: false } },
+    { hostQuiescence: false, competingProcesses: [safeContention], ...emptyListenerDiagnostics, validFor: { harnessValidation: true } },
+    { hostQuiescence: false, competingProcesses: [safeContention], ...emptyListenerDiagnostics, validFor: { harnessValidation: true, relativeLocalComparison: true, finalControlledBenchmark: false } },
+    { hostQuiescence: false, competingProcesses: [{ ...safeContention, classification: "MEASUREMENT_CONFLICT" }], ...emptyListenerDiagnostics, validFor: { harnessValidation: true, relativeLocalComparison: false, finalControlledBenchmark: false } },
+    { hostQuiescence: false, competingProcesses: [{ ...safeContention, databaseIsolationProven: false }], ...emptyListenerDiagnostics, validFor: { harnessValidation: true, relativeLocalComparison: false, finalControlledBenchmark: false } },
+    { hostQuiescence: true, competingProcesses: [], unrelatedSystemListeners: [{ classification: "UNRELATED_SYSTEM_LISTENER", address: "127.0.0.1", port: 8147, reportedPid: 32190, osClassification: "System", evidenceSource: "synthetic fixture" }], unresolvedListeners: [], port: 8147, validFor: { harnessValidation: true, relativeLocalComparison: true, finalControlledBenchmark: true } },
+    { hostQuiescence: true, competingProcesses: [], unrelatedSystemListeners: [], unresolvedListeners: [{ classification: "UNRESOLVED_NON_TARGET_LISTENER", address: "127.0.0.1", port: 8147, reportedPid: 32190, evidenceSource: "synthetic fixture" }], port: 8147, validFor: { harnessValidation: true, relativeLocalComparison: true, finalControlledBenchmark: true } },
   ];
   for (const proof of invalidHostProofs) {
     let rejected = false;

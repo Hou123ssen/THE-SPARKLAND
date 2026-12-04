@@ -120,8 +120,10 @@ if ($listeners.Port -contains $Port) {
     $owner = Get-CimInstance Win32_Process -Filter "ProcessId = $ownerPid" -ErrorAction SilentlyContinue
     throw "Port $Port is already listening (PID $ownerPid, command '$($owner.CommandLine)'). Nothing was stopped. Choose a free port."
 }
-$initialServers = Get-SparklandServerInventory
-$hostAssessment = Get-SparklandHostAssessment -Servers $initialServers -AuditRoot $ExpectedRoot -AuditDatabasePath $database -RequestedPort $Port -RequireQuiescentHost:$RequireQuiescentHost
+$initialInventory = Get-SparklandServerInventory -RequestedPort $Port
+$hostAssessment = Get-SparklandHostAssessment -Servers $initialInventory.servers -UnrelatedSystemListeners $initialInventory.unrelatedSystemListeners -UnresolvedListeners $initialInventory.unresolvedListeners -AuditRoot $ExpectedRoot -AuditDatabasePath $database -RequestedPort $Port -RequireQuiescentHost:$RequireQuiescentHost
+foreach ($listener in $hostAssessment.unrelatedSystemListeners) { Write-Output ('UNRELATED SYSTEM LISTENER - {0}:{1}, reported PID {2}, OS {3}, evidence {4}' -f $listener.address, $listener.port, $listener.reportedPid, $listener.osClassification, $listener.evidenceSource) }
+foreach ($listener in $hostAssessment.unresolvedListeners) { Write-Output ('UNRESOLVED NON-TARGET LISTENER DIAGNOSTIC - {0}:{1}, reported PID {2}, evidence {3}' -f $listener.address, $listener.port, $listener.reportedPid, $listener.evidenceSource) }
 if (-not $hostAssessment.hostQuiescence) {
     $contentionDetails = @($hostAssessment.competingProcesses | ForEach-Object { 'PID {0}, port {1}, type {2}, worktree {3}, database {4}' -f $_.pid, $_.port, $_.processType, $_.worktree, $(if ($_.databasePath) { $_.databasePath } else { $_.databaseConnection }) }) -join '; '
     Write-Warning ('HOST CONTENTION - harness validation only; invalid for local comparison/final benchmark. ' + $contentionDetails)
@@ -179,13 +181,15 @@ try {
     $ownedServerCommandLine = $serverInfo.CommandLine
 
     $localClassification = 'LOCAL LAB ' + [char]0x2014 + ' NOT VALID FOR PRODUCTION BACKEND CLAIMS'
-    $activeServers = Get-SparklandServerInventory -ExcludePid @($server.Id, $ownedServerPid)
-    $hostAssessment = Get-SparklandHostAssessment -Servers $activeServers -AuditRoot $ExpectedRoot -AuditDatabasePath $database -RequestedPort $Port -RequireQuiescentHost:$RequireQuiescentHost
+    $activeInventory = Get-SparklandServerInventory -RequestedPort $Port -ExcludePid @($server.Id, $ownedServerPid)
+    $hostAssessment = Get-SparklandHostAssessment -Servers $activeInventory.servers -UnrelatedSystemListeners $activeInventory.unrelatedSystemListeners -UnresolvedListeners $activeInventory.unresolvedListeners -AuditRoot $ExpectedRoot -AuditDatabasePath $database -RequestedPort $Port -RequireQuiescentHost:$RequireQuiescentHost
+    foreach ($listener in $hostAssessment.unrelatedSystemListeners) { Write-Output ('UNRELATED SYSTEM LISTENER - {0}:{1}, reported PID {2}, OS {3}, evidence {4}' -f $listener.address, $listener.port, $listener.reportedPid, $listener.osClassification, $listener.evidenceSource) }
+    foreach ($listener in $hostAssessment.unresolvedListeners) { Write-Output ('UNRESOLVED NON-TARGET LISTENER DIAGNOSTIC - {0}:{1}, reported PID {2}, evidence {3}' -f $listener.address, $listener.port, $listener.reportedPid, $listener.evidenceSource) }
     if (-not $hostAssessment.hostQuiescence) {
         $contentionDetails = @($hostAssessment.competingProcesses | ForEach-Object { 'PID {0}, port {1}, type {2}, worktree {3}, database {4}' -f $_.pid, $_.port, $_.processType, $_.worktree, $(if ($_.databasePath) { $_.databasePath } else { $_.databaseConnection }) }) -join '; '
         Write-Warning ('HOST CONTENTION - harness validation only; invalid for local comparison/final benchmark. ' + $contentionDetails)
     }
-    $proof = [ordered]@{ worktree = $ExpectedRoot; branch = $Branch; head = $Head; port = $Port; php = $expectedPhp; phpVersion = $phpVersion; pid = $ownedServerPid; serverCommandLine = $serverInfo.CommandLine; environment = $localClassification; requireQuiescentHost = [bool]$RequireQuiescentHost; hostQuiescence = $hostAssessment.hostQuiescence; competingProcesses = @($hostAssessment.competingProcesses); validFor = $hostAssessment.validFor } | ConvertTo-Json -Compress -Depth 6
+    $proof = [ordered]@{ worktree = $ExpectedRoot; branch = $Branch; head = $Head; port = $Port; php = $expectedPhp; phpVersion = $phpVersion; pid = $ownedServerPid; serverCommandLine = $serverInfo.CommandLine; environment = $localClassification; requireQuiescentHost = [bool]$RequireQuiescentHost; hostQuiescence = $hostAssessment.hostQuiescence; competingProcesses = @($hostAssessment.competingProcesses); unrelatedSystemListeners = @($hostAssessment.unrelatedSystemListeners); unresolvedListeners = @($hostAssessment.unresolvedListeners); validFor = $hostAssessment.validFor } | ConvertTo-Json -Compress -Depth 8
     $env:SPARKLAND_PERF_LOCAL_PROOF = $proof
     $nodeArgs = @('scripts/perf/measure.mjs', '--environment', 'local-lab', '--base-url', $baseUrl, '--profile', $Profile, '--viewport', $Viewport, '--cache-mode', $CacheMode)
     if ($CacheMode -eq 'warm-inertia') { $nodeArgs += @('--flow', $Flow) }

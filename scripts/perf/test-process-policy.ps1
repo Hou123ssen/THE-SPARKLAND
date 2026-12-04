@@ -26,6 +26,33 @@ Assert-Pass 'Case A: separate worktree/port is recorded as safe host contention 
     if ($assessment.hostQuiescence -or @($assessment.competingProcesses | Where-Object classification -ne 'SAFE_ISOLATED_HOST_CONTENTION').Count -gt 0 -or -not $assessment.validFor.harnessValidation -or $assessment.validFor.relativeLocalComparison -or $assessment.validFor.finalControlledBenchmark) { throw 'Case A assessment is incorrect.' }
 }
 
+Assert-Pass 'Case A: authoritative unrelated System listener is diagnostic only and does not count as Sparkland contention' {
+    $ownerMap = ConvertFrom-VerboseListenerOwnerEvidence @(' TCP 127.0.0.1:49123 0.0.0.0:0 LISTENING 32190', '  [System]')
+    $ownerName = $ownerMap['127.0.0.1:49123|49123|32190']
+    $disposition = Get-UnresolvedListenerDisposition -Address '127.0.0.1:49123' -Port 49123 -ReportedPid 32190 -RequestedPort 8147 -OwnerName $ownerName -EvidenceSource 'netstat -abnoq'
+    $assessment = Get-SparklandHostAssessment -Servers @() -UnrelatedSystemListeners @($disposition) -AuditRoot $auditRoot -AuditDatabasePath $auditDatabase -RequestedPort 8147
+    if ($disposition.classification -ne 'UNRELATED_SYSTEM_LISTENER' -or $assessment.hostQuiescence -ne $true -or -not $assessment.validFor.harnessValidation -or $assessment.unrelatedSystemListeners.Count -ne 1) { throw 'Unrelated System evidence affected host contention or was not recorded.' }
+}
+
+Assert-Pass 'Case B: unresolved listener on the requested port is a hard failure' {
+    foreach ($owner in @($null, 'php.exe', '[System]')) {
+        if (-not (Assert-Throws { Assert-ListenerIsNotRequestedPort -Port 8147 -ReportedPid 32191 -RequestedPort 8147 })) { throw "Requested-port listener with owner '$owner' was accepted." }
+    }
+    if (-not (Assert-Throws { Get-UnresolvedListenerDisposition -Address '127.0.0.1' -Port 8147 -ReportedPid 32191 -RequestedPort 8147 -OwnerName $null -EvidenceSource 'synthetic netstat fixture' })) { throw 'Unresolved requested-port listener was accepted.' }
+}
+
+Assert-Pass 'Case C: unresolved PHP, Node, or Vite owner on another port remains a hard failure' {
+    foreach ($owner in @('php.exe', 'node.exe', 'vite.exe', 'nginx.exe')) {
+        if (-not (Assert-Throws { Get-UnresolvedListenerDisposition -Address '127.0.0.1' -Port 49124 -ReportedPid 32192 -RequestedPort 8147 -OwnerName $owner -EvidenceSource 'synthetic elevated netstat -abnoq fixture' })) { throw "Unresolved server candidate '$owner' was accepted." }
+    }
+}
+
+Assert-Pass 'Non-target listener without authoritative owner remains unresolved diagnostic, not a System classification' {
+    $disposition = Get-UnresolvedListenerDisposition -Address '127.0.0.1' -Port 49125 -ReportedPid 32193 -RequestedPort 8147 -OwnerName $null -EvidenceSource 'synthetic fixture'
+    $assessment = Get-SparklandHostAssessment -Servers @() -UnresolvedListeners @($disposition) -AuditRoot $auditRoot -AuditDatabasePath $auditDatabase -RequestedPort 8147
+    if ($disposition.classification -ne 'UNRESOLVED_NON_TARGET_LISTENER' -or $disposition.kind -ne 'unresolvedListener' -or $assessment.hostQuiescence -ne $true -or $assessment.unresolvedListeners.Count -ne 1) { throw 'Unknown owner was mislabeled or counted as Sparkland host contention.' }
+}
+
 Assert-Pass 'Case B: requested port occupied is a hard isolation failure' {
     if (-not (Assert-Throws { Get-SparklandHostAssessment -Servers @([pscustomobject]@{ pid = 21002; port = 8147; processType = 'php-server'; worktree = $otherRoot; databaseConnection = 'sqlite'; databasePath = $otherDatabase; databaseIsolationProven = $true }) -AuditRoot $auditRoot -AuditDatabasePath $auditDatabase -RequestedPort 8147 })) { throw 'Occupied requested port was accepted.' }
 }
@@ -88,5 +115,5 @@ try {
     if (-not $testChild.HasExited) { Stop-Process -Id $testChild.Id -Force -ErrorAction SilentlyContinue }
 }
 
-if ($passed -ne 10) { throw "Expected ten policy checks, passed $passed." }
+if ($passed -ne 14) { throw "Expected fourteen policy checks, passed $passed." }
 Write-Output "Process policy tests: $passed passed / 0 failed."
