@@ -110,6 +110,24 @@ function parseRoutes(value) {
   return names.map((name) => ({ name, ...ROUTES[name] }));
 }
 
+function assertHostAssessment(proof) {
+  if (typeof proof.hostQuiescence !== "boolean" || !Array.isArray(proof.competingProcesses) || !proof.validFor ||
+    proof.validFor.harnessValidation !== true || typeof proof.validFor.relativeLocalComparison !== "boolean" ||
+    typeof proof.validFor.finalControlledBenchmark !== "boolean") {
+    throw new Error("LOCAL LAB refused: host-quiescence assessment is missing from wrapper proof.");
+  }
+  const hasContention = proof.competingProcesses.length > 0;
+  if (proof.hostQuiescence === hasContention || proof.competingProcesses.some((entry) =>
+    entry.classification !== "SAFE_ISOLATED_HOST_CONTENTION" || entry.databaseIsolationProven !== true || !entry.worktree)) {
+    throw new Error("LOCAL LAB refused: host-quiescence assessment is inconsistent or contains an isolation conflict.");
+  }
+  if (proof.validFor.relativeLocalComparison !== proof.hostQuiescence || proof.validFor.finalControlledBenchmark !== proof.hostQuiescence) {
+    throw new Error("LOCAL LAB refused: sample-validity flags do not match host-quiescence state.");
+  }
+  if (proof.requireQuiescentHost && !proof.hostQuiescence) throw new Error("LOCAL LAB refused: strict host-quiescence policy was not met.");
+  return true;
+}
+
 function validateOptions(args) {
   if (args.help) return;
   if (!args.environment || !["local-lab", "pre-production"].includes(args.environment)) throw new Error("--environment must be local-lab or pre-production.");
@@ -144,6 +162,7 @@ function validateOptions(args) {
       if (!ownsPort) throw new Error("LOCAL LAB refused: proof PID does not own the requested listening port.");
     }
     if (proof.environment !== "LOCAL LAB — NOT VALID FOR PRODUCTION BACKEND CLAIMS") throw new Error("Invalid local lab classification proof.");
+    assertHostAssessment(proof);
     args.localProof = proof;
   } else {
     if (base.protocol !== "https:") throw new Error("PRE-PRODUCTION requires HTTPS.");
@@ -405,6 +424,9 @@ async function recordPage({ browser, baseUrl, routeName, routePath, args, runInd
       route: measuredRoute,
       routeRisk: ROUTES[routeName]?.risk || null,
       cacheMode: modeLabel,
+      hostQuiescence: args.environment === "local-lab" ? args.localProof.hostQuiescence : null,
+      competingProcesses: args.environment === "local-lab" ? args.localProof.competingProcesses : [],
+      sampleValidity: args.environment === "local-lab" ? args.localProof.validFor : { harnessValidation: true, relativeLocalComparison: null, finalControlledBenchmark: null },
       navigationValidation,
       runIndex,
       documentTiming: browserMetrics.navigation,
@@ -482,6 +504,9 @@ async function runMeasurement(args) {
     runtime: args.environment === "local-lab"
       ? { serverModel: "PHP built-in server", phpExecutable: args.localProof.php, phpVersion: args.localProof.phpVersion, serverPid: Number(args.localProof.pid), port: Number(args.localProof.port), databasePath: path.join(git.root, "database", "visual-qa.sqlite"), appEnv: "production", appDebug: false }
       : { serverModel: "pre-production deployment (stack not inferred)", expectedDeployment: args["expected-deployment"], deploymentHeader: args.deploymentHeader, deploymentIdentityVerified: true },
+    hostQuiescence: args.environment === "local-lab" ? args.localProof.hostQuiescence : null,
+    competingProcesses: args.environment === "local-lab" ? args.localProof.competingProcesses : [],
+    sampleValidity: args.environment === "local-lab" ? args.localProof.validFor : { harnessValidation: true, relativeLocalComparison: null, finalControlledBenchmark: null },
     mode: args["cache-mode"],
     profile,
     viewport: VIEWPORTS[args.viewport],
@@ -500,6 +525,20 @@ async function runMeasurement(args) {
 async function runSelfTest(args) {
   const internalEvidenceRejected = await evidenceDirectory({ "evidence-dir": path.join(gitInfo().root, "scripts", "perf", "must-not-write-evidence") }).then(() => false, (error) => error.message.includes("outside the worktree") || error.message.includes("inside the worktree"));
   if (!internalEvidenceRejected) throw new Error("Self-test failed to reject a worktree-internal evidence directory.");
+  const safeContention = { classification: "SAFE_ISOLATED_HOST_CONTENTION", worktree: path.join(os.tmpdir(), "sparkland-other-worktree"), databaseIsolationProven: true };
+  assertHostAssessment({ hostQuiescence: true, competingProcesses: [], validFor: { harnessValidation: true, relativeLocalComparison: true, finalControlledBenchmark: true } });
+  assertHostAssessment({ hostQuiescence: false, competingProcesses: [safeContention], validFor: { harnessValidation: true, relativeLocalComparison: false, finalControlledBenchmark: false } });
+  const invalidHostProofs = [
+    { hostQuiescence: false, competingProcesses: [safeContention], validFor: { harnessValidation: true } },
+    { hostQuiescence: false, competingProcesses: [safeContention], validFor: { harnessValidation: true, relativeLocalComparison: true, finalControlledBenchmark: false } },
+    { hostQuiescence: false, competingProcesses: [{ ...safeContention, classification: "MEASUREMENT_CONFLICT" }], validFor: { harnessValidation: true, relativeLocalComparison: false, finalControlledBenchmark: false } },
+    { hostQuiescence: false, competingProcesses: [{ ...safeContention, databaseIsolationProven: false }], validFor: { harnessValidation: true, relativeLocalComparison: false, finalControlledBenchmark: false } },
+  ];
+  for (const proof of invalidHostProofs) {
+    let rejected = false;
+    try { assertHostAssessment(proof); } catch { rejected = true; }
+    if (!rejected) throw new Error("Self-test accepted an incomplete or unsafe host assessment.");
+  }
   const server = createServer((request, response) => {
     const url = new URL(request.url || "/", "http://127.0.0.1");
     if (url.pathname === "/shop" && request.headers["x-inertia"] === "true") {
@@ -558,7 +597,7 @@ async function runSelfTest(args) {
   await mkdir(dir, { recursive: true });
   const outputPath = path.join(dir, `perf-harness-self-test-${Date.now()}.json`);
   await writeFile(outputPath, JSON.stringify({ schemaVersion: 1, generatedAt: new Date().toISOString(), environment: "HARNESS SELF-TEST — NOT PRODUCT PERFORMANCE EVIDENCE", chromeVersion, reports }, null, 2), "utf8");
-  console.log(JSON.stringify({ selfTest: "PASS", evidence: outputPath, reports }, null, 2));
+  console.log(JSON.stringify({ selfTest: "PASS", hostMetadataPolicy: "PASS — missing/default validity and conflict metadata fail closed", evidence: outputPath, reports }, null, 2));
 }
 
 async function main() {

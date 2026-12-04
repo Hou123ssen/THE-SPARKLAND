@@ -8,10 +8,12 @@ param(
     [ValidateSet('home-shop', 'shop-pdp', 'collections-detail')][string]$Flow,
     [ValidateRange(1, 10)][int]$Runs = 1,
     [string]$PhpPath,
-    [string]$EvidenceDir = $env:SPARKLAND_PERF_EVIDENCE_DIR
+    [string]$EvidenceDir = $env:SPARKLAND_PERF_EVIDENCE_DIR,
+    [switch]$RequireQuiescentHost
 )
 
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'process-policy.ps1')
 function Assert-ExternalEvidencePath([string]$PathToCheck, [string]$WorktreeRoot) {
     $fullPath = [IO.Path]::GetFullPath($PathToCheck).TrimEnd('\')
     $rootPrefix = $WorktreeRoot.TrimEnd('\') + '\'
@@ -101,12 +103,13 @@ foreach ($entry in $manifest.PSObject.Properties) {
     }
 }
 if (Test-Path 'bootstrap/cache/config.php') { throw 'Cached Laravel config is present and could override process-level runtime settings. Clear it through the approved local workflow, then retry.' }
-if (Test-Path 'public/hot') { throw 'Production-build safety refused: public/hot exists. Stop the owning Vite server manually, then remove/restore its hot file through the project workflow before retrying. No hot file was changed.' }
+Assert-AuditPublicHotAbsent (Join-Path $Root 'public/hot')
 foreach ($directory in @('storage/framework/cache', 'storage/framework/sessions', 'storage/framework/views', 'storage/logs')) {
     if (-not (Test-Path $directory -PathType Container)) { throw "Required runtime directory is missing: $directory" }
 }
 
 $netstat = @(netstat.exe -ano -p tcp)
+$database = [IO.Path]::GetFullPath('database/visual-qa.sqlite')
 $listeners = @($netstat | ForEach-Object {
     if ($_ -match '^\s*TCP\s+\S+:(\d+)\s+\S+\s+LISTENING\s+(\d+)\s*$') {
         [pscustomobject]@{ Port = [int]$Matches[1]; Pid = [int]$Matches[2] }
@@ -117,13 +120,11 @@ if ($listeners.Port -contains $Port) {
     $owner = Get-CimInstance Win32_Process -Filter "ProcessId = $ownerPid" -ErrorAction SilentlyContinue
     throw "Port $Port is already listening (PID $ownerPid, command '$($owner.CommandLine)'). Nothing was stopped. Choose a free port."
 }
-
-$sparklandProcesses = @(Get-CimInstance Win32_Process | Where-Object {
-    $_.Name -in @('php.exe', 'node.exe') -and $_.CommandLine -match '(?i)sparkland|the sparkland'
-})
-if ($sparklandProcesses.Count -gt 0) {
-    $details = $sparklandProcesses | ForEach-Object { "PID $($_.ProcessId): $($_.CommandLine)" }
-    throw "Other Sparkland PHP/Vite processes are present. Stop/resolve them manually before measuring; none were stopped. $($details -join ' | ')"
+$initialServers = Get-SparklandServerInventory
+$hostAssessment = Get-SparklandHostAssessment -Servers $initialServers -AuditRoot $ExpectedRoot -AuditDatabasePath $database -RequestedPort $Port -RequireQuiescentHost:$RequireQuiescentHost
+if (-not $hostAssessment.hostQuiescence) {
+    $contentionDetails = @($hostAssessment.competingProcesses | ForEach-Object { 'PID {0}, port {1}, type {2}, worktree {3}, database {4}' -f $_.pid, $_.port, $_.processType, $_.worktree, $(if ($_.databasePath) { $_.databasePath } else { $_.databaseConnection }) }) -join '; '
+    Write-Warning ('HOST CONTENTION - harness validation only; invalid for local comparison/final benchmark. ' + $contentionDetails)
 }
 
 if ($CacheMode -eq 'warm-inertia' -and -not $Flow) { throw 'Warm Inertia mode requires -Flow.' }
@@ -136,7 +137,6 @@ New-Item -ItemType Directory -Force -Path $evidence | Out-Null
 $logOut = Join-Path $evidence "php-serve-$Port-stdout.log"
 $logErr = Join-Path $evidence "php-serve-$Port-stderr.log"
 $baseUrl = "http://127.0.0.1:$Port"
-$database = [IO.Path]::GetFullPath('database/visual-qa.sqlite')
 $oldEnv = @{}
 $oldProof = [Environment]::GetEnvironmentVariable('SPARKLAND_PERF_LOCAL_PROOF', 'Process')
 $overrides = @{
@@ -179,7 +179,13 @@ try {
     $ownedServerCommandLine = $serverInfo.CommandLine
 
     $localClassification = 'LOCAL LAB ' + [char]0x2014 + ' NOT VALID FOR PRODUCTION BACKEND CLAIMS'
-    $proof = [ordered]@{ worktree = $ExpectedRoot; branch = $Branch; head = $Head; port = $Port; php = $expectedPhp; phpVersion = $phpVersion; pid = $ownedServerPid; serverCommandLine = $serverInfo.CommandLine; environment = $localClassification } | ConvertTo-Json -Compress
+    $activeServers = Get-SparklandServerInventory -ExcludePid @($server.Id, $ownedServerPid)
+    $hostAssessment = Get-SparklandHostAssessment -Servers $activeServers -AuditRoot $ExpectedRoot -AuditDatabasePath $database -RequestedPort $Port -RequireQuiescentHost:$RequireQuiescentHost
+    if (-not $hostAssessment.hostQuiescence) {
+        $contentionDetails = @($hostAssessment.competingProcesses | ForEach-Object { 'PID {0}, port {1}, type {2}, worktree {3}, database {4}' -f $_.pid, $_.port, $_.processType, $_.worktree, $(if ($_.databasePath) { $_.databasePath } else { $_.databaseConnection }) }) -join '; '
+        Write-Warning ('HOST CONTENTION - harness validation only; invalid for local comparison/final benchmark. ' + $contentionDetails)
+    }
+    $proof = [ordered]@{ worktree = $ExpectedRoot; branch = $Branch; head = $Head; port = $Port; php = $expectedPhp; phpVersion = $phpVersion; pid = $ownedServerPid; serverCommandLine = $serverInfo.CommandLine; environment = $localClassification; requireQuiescentHost = [bool]$RequireQuiescentHost; hostQuiescence = $hostAssessment.hostQuiescence; competingProcesses = @($hostAssessment.competingProcesses); validFor = $hostAssessment.validFor } | ConvertTo-Json -Compress -Depth 6
     $env:SPARKLAND_PERF_LOCAL_PROOF = $proof
     $nodeArgs = @('scripts/perf/measure.mjs', '--environment', 'local-lab', '--base-url', $baseUrl, '--profile', $Profile, '--viewport', $Viewport, '--cache-mode', $CacheMode)
     if ($CacheMode -eq 'warm-inertia') { $nodeArgs += @('--flow', $Flow) }
@@ -195,7 +201,7 @@ finally {
         if ($listenerStillOwned -eq $ownedServerPid) {
             $owned = Get-CimInstance Win32_Process -Filter "ProcessId = $ownedServerPid" -ErrorAction SilentlyContinue
             $ownedExe = if ($owned.ExecutablePath) { [IO.Path]::GetFullPath($owned.ExecutablePath) } else { '' }
-            if ($owned -and $owned.Name -eq 'php.exe' -and $ownedExe -eq [IO.Path]::GetFullPath($PhpPath) -and $owned.CommandLine -eq $ownedServerCommandLine -and $owned.CommandLine -match "-S\s+127\.0\.0\.1:$Port" -and $owned.CommandLine.IndexOf($ExpectedRoot, [StringComparison]::OrdinalIgnoreCase) -ge 0) { Stop-Process -Id $ownedServerPid -Force -ErrorAction SilentlyContinue }
+            if (Test-OwnedServerIdentity -ProcessInfo $owned -ExpectedPid $ownedServerPid -ListenerPid $listenerStillOwned -ExpectedPhp $PhpPath -ExpectedCommandLine $ownedServerCommandLine -ExpectedRoot $ExpectedRoot -ExpectedPort $Port) { Stop-Process -Id $ownedServerPid -Force -ErrorAction SilentlyContinue }
             else { Write-Warning "Server cleanup skipped: PID $ownedServerPid no longer matches the launched PHP listener." }
         }
     }
@@ -206,7 +212,11 @@ finally {
             })
             foreach ($child in $children) {
                 $portOwner = @(netstat.exe -ano -p tcp | ForEach-Object { if ($_ -match "^\s*TCP\s+\S+:$Port\s+\S+\s+LISTENING\s+(\d+)\s*$") { [int]$Matches[1] } }) | Select-Object -First 1
-                if ($portOwner -eq [int]$child.ProcessId) { Stop-Process -Id ([int]$child.ProcessId) -Force -ErrorAction SilentlyContinue }
+                $childInfo = Get-CimInstance Win32_Process -Filter "ProcessId = $([int]$child.ProcessId)" -ErrorAction SilentlyContinue
+                $isDescendant = Test-ProcessDescendant ([int]$child.ProcessId) $server.Id
+                if ((Test-WrapperChildServerIdentity -ProcessInfo $childInfo -ListenerPid $portOwner -ExpectedPhp $PhpPath -ExpectedRoot $ExpectedRoot -ExpectedPort $Port -IsDescendant $isDescendant) -and $portOwner -eq [int]$child.ProcessId) {
+                    Stop-Process -Id ([int]$child.ProcessId) -Force -ErrorAction SilentlyContinue
+                }
             }
         }
         if (-not $server.HasExited) {
