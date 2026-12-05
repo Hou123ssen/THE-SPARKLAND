@@ -7,6 +7,7 @@ import { createServer } from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
+import assert from "node:assert/strict";
 
 const ROUTES = {
   home: { path: "/", risk: "cinematic/media" },
@@ -33,6 +34,229 @@ const WARM_FLOWS = {
   "shop-pdp": { from: "/shop", target: "/products/axis-01", hrefPrefix: "/products/" },
   "collections-detail": { from: "/collections", targetPrefix: "/collections/", hrefPrefix: "/collections/", exclude: "/collections" },
 };
+
+function createMeasurementPhase(id, name) {
+  return {
+    id,
+    name,
+    apiRequests: new Map(),
+    completedApiRequests: [],
+    responseTasks: [],
+    responses: [],
+    badResponses: [],
+    failedRequests: [],
+    crossPhaseRequestFailures: [],
+    cacheByUrl: new Map(),
+    documentNavigations: 0,
+  };
+}
+
+function createRequestPhaseTracker(initialPhase) {
+  let nextId = 0;
+  let activePhase = createMeasurementPhase(nextId++, initialPhase);
+  const requestOwners = new WeakMap();
+
+  return {
+    get current() { return activePhase; },
+    begin(name) {
+      activePhase = createMeasurementPhase(nextId++, name);
+      return activePhase;
+    },
+    requestStarted(request) {
+      requestOwners.set(request, activePhase);
+      if (request.resourceType?.() === "document") activePhase.documentNavigations += 1;
+      return activePhase;
+    },
+    ownerOf(request) {
+      return requestOwners.get(request) || null;
+    },
+    requestFailed(request, failure) {
+      const owner = requestOwners.get(request);
+      const event = {
+        url: request.url(),
+        method: request.method(),
+        failure: failure || null,
+        originatingPhase: owner?.name || null,
+        currentPhase: activePhase.name,
+        excludedFromActiveSampleValidity: Boolean(owner && owner.id !== activePhase.id),
+      };
+
+      if (!owner) {
+        event.attribution = "unknown; conservatively counted in active phase";
+        activePhase.failedRequests.push(event);
+      } else if (owner.id === activePhase.id) {
+        event.attribution = "active phase";
+        owner.failedRequests.push(event);
+      } else {
+        event.attribution = "cross-phase teardown diagnostic";
+        activePhase.crossPhaseRequestFailures.push(event);
+      }
+
+      return { owner, event };
+    },
+  };
+}
+
+function phaseForRequest(requestPhases, request) {
+  return requestPhases.ownerOf(request) || requestPhases.current;
+}
+
+function recordApiRequestFinished(requestPhases, request) {
+  const phase = requestPhases.ownerOf(request);
+  const api = phase?.apiRequests.get(request);
+  if (!api) return { phase, api: null };
+  const timing = request.timing();
+  api.durationMs = timing.responseEnd >= 0 ? timing.responseEnd : null;
+  phase.completedApiRequests.push(api);
+  phase.apiRequests.delete(request);
+  return { phase, api };
+}
+
+function buildSampleValidity(hostValidity, phase) {
+  const requestIntegrityValid = phase.failedRequests.length === 0;
+  const requestIntegrity = {
+    valid: requestIntegrityValid,
+    activeFailedRequests: phase.failedRequests.length,
+    activeHttpErrorResponses: phase.badResponses.length,
+    crossPhaseRequestFailures: phase.crossPhaseRequestFailures.length,
+    invalidReasons: phase.failedRequests.length
+      ? [`${phase.failedRequests.length} request(s) failed in the active measurement phase`]
+      : [],
+  };
+  const combineHostValidity = (value) => value === null || value === undefined ? value : Boolean(value) && requestIntegrityValid;
+
+  return {
+    ...hostValidity,
+    relativeLocalComparison: combineHostValidity(hostValidity.relativeLocalComparison),
+    finalControlledBenchmark: combineHostValidity(hostValidity.finalControlledBenchmark),
+    valid: hostValidity.harnessValidation === true &&
+      hostValidity.relativeLocalComparison !== false &&
+      hostValidity.finalControlledBenchmark !== false &&
+      requestIntegrityValid,
+    requestIntegrity,
+  };
+}
+
+function runRequestPhaseRegressionTests() {
+  const makeRequest = (url, method = "GET") => ({ url: () => url, method: () => method, timing: () => ({ responseEnd: 24 }) });
+  const validHost = { harnessValidation: true, relativeLocalComparison: true, finalControlledBenchmark: true };
+  const results = [];
+  const passed = (name, fn) => {
+    fn();
+    results.push(name);
+  };
+
+  passed("A: previous-page ERR_ABORTED is diagnostic only", () => {
+    const tracker = createRequestPhaseTracker("hard-refresh-setup");
+    const oldRequest = makeRequest("https://example.test/old-image.png");
+    const previous = tracker.requestStarted(oldRequest);
+    const refreshed = tracker.begin("hard-refresh");
+    assert.equal(phaseForRequest(tracker, oldRequest), previous);
+    tracker.requestFailed(oldRequest, "net::ERR_ABORTED");
+    const validity = buildSampleValidity(validHost, refreshed);
+    assert.equal(refreshed.failedRequests.length, 0);
+    assert.equal(refreshed.crossPhaseRequestFailures.length, 1);
+    assert.equal(refreshed.crossPhaseRequestFailures[0].url, oldRequest.url());
+    assert.equal(refreshed.crossPhaseRequestFailures[0].method, "GET");
+    assert.equal(refreshed.crossPhaseRequestFailures[0].originatingPhase, "hard-refresh-setup");
+    assert.equal(refreshed.crossPhaseRequestFailures[0].currentPhase, "hard-refresh");
+    assert.equal(refreshed.crossPhaseRequestFailures[0].excludedFromActiveSampleValidity, true);
+    assert.equal(validity.valid, true);
+  });
+
+  passed("B: active hard-refresh failure invalidates sample", () => {
+    const tracker = createRequestPhaseTracker("hard-refresh");
+    const request = makeRequest("https://example.test/critical.js");
+    const phase = tracker.current;
+    tracker.requestStarted(request);
+    tracker.requestFailed(request, "net::ERR_CONNECTION_RESET");
+    const validity = buildSampleValidity(validHost, phase);
+    assert.equal(phase.failedRequests.length, 1);
+    assert.equal(validity.valid, false);
+    assert.equal(validity.finalControlledBenchmark, false);
+  });
+
+  passed("C: active-phase ERR_ABORTED is not suppressed", () => {
+    const tracker = createRequestPhaseTracker("hard-refresh");
+    const request = makeRequest("https://example.test/active-abort.js");
+    const phase = tracker.current;
+    tracker.requestStarted(request);
+    tracker.requestFailed(request, "net::ERR_ABORTED");
+    assert.equal(phase.failedRequests.length, 1);
+    assert.equal(phase.crossPhaseRequestFailures.length, 0);
+    assert.equal(buildSampleValidity(validHost, phase).valid, false);
+  });
+
+  passed("D: active non-abort failure remains visible", () => {
+    const tracker = createRequestPhaseTracker("hard-refresh");
+    const request = makeRequest("https://example.test/asset.js");
+    const phase = tracker.current;
+    tracker.requestStarted(request);
+    tracker.requestFailed(request, "net::ERR_NAME_NOT_RESOLVED");
+    assert.equal(phase.failedRequests[0].failure, "net::ERR_NAME_NOT_RESOLVED");
+    assert.equal(buildSampleValidity(validHost, phase).valid, false);
+  });
+
+  passed("E: cold-document failure belongs to cold sample", () => {
+    const tracker = createRequestPhaseTracker("cold-document");
+    const request = makeRequest("https://example.test/cold.css");
+    tracker.requestStarted(request);
+    tracker.requestFailed(request, "net::ERR_FAILED");
+    assert.equal(tracker.current.failedRequests.length, 1);
+    assert.equal(tracker.current.crossPhaseRequestFailures.length, 0);
+    assert.equal(buildSampleValidity(validHost, tracker.current).valid, false);
+  });
+
+  passed("F: warm-Inertia failure belongs to warm phase", () => {
+    const tracker = createRequestPhaseTracker("warm-inertia");
+    const request = makeRequest("https://example.test/cart/quote", "POST");
+    tracker.requestStarted(request);
+    tracker.requestFailed(request, "net::ERR_FAILED");
+    assert.equal(tracker.current.failedRequests[0].originatingPhase, "warm-inertia");
+    assert.equal(tracker.current.failedRequests[0].method, "POST");
+    assert.equal(buildSampleValidity(validHost, tracker.current).valid, false);
+  });
+
+  passed("G: successful hard refresh has no false failure", () => {
+    const tracker = createRequestPhaseTracker("hard-refresh-setup");
+    tracker.requestStarted(makeRequest("https://example.test/old-image.png"));
+    const refreshed = tracker.begin("hard-refresh");
+    const newRequest = makeRequest("https://example.test/new-document");
+    tracker.requestStarted(newRequest);
+    assert.equal(tracker.ownerOf(newRequest), refreshed);
+    assert.equal(refreshed.failedRequests.length, 0);
+    assert.equal(refreshed.crossPhaseRequestFailures.length, 0);
+    assert.equal(buildSampleValidity(validHost, refreshed).valid, true);
+  });
+
+  passed("H: overlapping requests retain per-request phase ownership", () => {
+    const tracker = createRequestPhaseTracker("hard-refresh-setup");
+    const oldOne = makeRequest("https://example.test/old-one.png");
+    const oldTwo = makeRequest("https://example.test/old-two.png");
+    tracker.requestStarted(oldOne);
+    tracker.requestStarted(oldTwo);
+    const refreshed = tracker.begin("hard-refresh");
+    tracker.requestFailed(oldOne, "net::ERR_ABORTED");
+    tracker.requestFailed(oldTwo, "net::ERR_ABORTED");
+    const newSucceeded = makeRequest("https://example.test/new-ok.js");
+    tracker.requestStarted(newSucceeded);
+    refreshed.apiRequests.set(newSucceeded, { method: "GET", path: "/new-ok.js" });
+    const completion = recordApiRequestFinished(tracker, newSucceeded);
+    assert.equal(completion.phase, refreshed);
+    assert.equal(completion.api.durationMs, 24);
+    assert.equal(refreshed.completedApiRequests.length, 1);
+    const newFailed = makeRequest("https://example.test/new-failed.js");
+    tracker.requestStarted(newFailed);
+    tracker.requestFailed(newFailed, "net::ERR_ABORTED");
+    assert.equal(refreshed.crossPhaseRequestFailures.length, 2);
+    assert.equal(refreshed.failedRequests.length, 1);
+    assert.equal(refreshed.failedRequests[0].url, newFailed.url());
+    assert.equal(refreshed.failedRequests[0].excludedFromActiveSampleValidity, false);
+    assert.equal(buildSampleValidity(validHost, refreshed).valid, false);
+  });
+
+  return results;
+}
 
 const HELP = `
 Usage:
@@ -241,42 +465,45 @@ async function recordPage({ browser, baseUrl, routeName, routePath, args, runInd
   await installObservers(page);
 
   const consoleMessages = [];
-  const failedRequests = [];
-  const badResponses = [];
-  const apiRequests = new Map();
-  const completedApiRequests = [];
-  const responses = [];
-  const responseTasks = [];
-  const cacheByUrl = new Map();
-  const reqById = new Map();
+  const initialPhase = args["cache-mode"] === "cold-document" ? "cold-document"
+    : args["cache-mode"] === "warm-inertia" ? "warm-inertia-setup" : "hard-refresh-setup";
+  const requestPhases = createRequestPhaseTracker(initialPhase);
+  const allResponseTasks = [];
+  const cdpRequestOwners = new Map();
   cdp.on("Network.requestWillBeSent", (event) => {
-    const url = new URL(event.request.url);
-    reqById.set(event.requestId, { url: event.request.url, type: event.type || null, method: event.request.method });
+    const previous = cdpRequestOwners.get(event.requestId);
+    const phase = event.redirectResponse && previous ? previous.phase : requestPhases.current;
+    cdpRequestOwners.set(event.requestId, { phase, url: event.request.url, type: event.type || null, method: event.request.method });
   });
-  cdp.on("Network.requestServedFromCache", (event) => { const req = reqById.get(event.requestId); if (req) cacheByUrl.set(req.url, "served-from-cache"); });
+  cdp.on("Network.requestServedFromCache", (event) => {
+    const req = cdpRequestOwners.get(event.requestId);
+    if (req) req.phase.cacheByUrl.set(req.url, "served-from-cache");
+  });
   cdp.on("Network.responseReceived", (event) => {
-    const req = reqById.get(event.requestId);
+    const req = cdpRequestOwners.get(event.requestId);
     if (!req) return;
-    const existing = cacheByUrl.get(req.url);
-    cacheByUrl.set(req.url, event.response.fromDiskCache ? "disk-cache" : event.response.fromServiceWorker ? "service-worker" : existing === "served-from-cache" ? existing : "network");
+    const existing = req.phase.cacheByUrl.get(req.url);
+    req.phase.cacheByUrl.set(req.url, event.response.fromDiskCache ? "disk-cache" : event.response.fromServiceWorker ? "service-worker" : existing === "served-from-cache" ? existing : "network");
   });
   page.on("request", (request) => {
+    const phase = requestPhases.requestStarted(request);
     const url = new URL(request.url());
     if (["/cart", "/cart/quote", "/cart/items", "/checkout/orders"].includes(url.pathname)) {
-      apiRequests.set(request, { method: request.method(), path: url.pathname, resourceType: request.resourceType() });
+      phase.apiRequests.set(request, { method: request.method(), path: url.pathname, resourceType: request.resourceType() });
     }
   });
   page.on("response", (response) => {
+    const request = response.request();
+    const phase = phaseForRequest(requestPhases, request);
     const task = (async () => {
-      const request = response.request();
-      const api = apiRequests.get(request);
+      const api = phase.apiRequests.get(request);
       const url = new URL(response.url());
       const headers = await response.allHeaders();
       const type = request.resourceType();
       if (["document", "script", "stylesheet", "image", "font", "fetch", "xhr"].includes(type)) {
-        responses.push({ url: response.url(), path: url.pathname, type, status: response.status(), ...responseHeaders({ headers, url: response.url() }), cache: cacheByUrl.get(response.url()) || null });
+        phase.responses.push({ url: response.url(), path: url.pathname, type, status: response.status(), ...responseHeaders({ headers, url: response.url() }), cache: phase.cacheByUrl.get(response.url()) || null });
       }
-      if (response.status() >= 400) badResponses.push({ status: response.status(), path: url.pathname, type });
+      if (response.status() >= 400) phase.badResponses.push({ status: response.status(), path: url.pathname, type });
       if (api) {
         const timing = request.timing();
         api.status = response.status();
@@ -284,24 +511,21 @@ async function recordPage({ browser, baseUrl, routeName, routePath, args, runInd
         api.firstByteMs = timing.responseStart >= 0 ? timing.responseStart : null;
       }
     })();
-    responseTasks.push(task);
+    phase.responseTasks.push(task);
+    allResponseTasks.push(task);
   });
   page.on("requestfinished", (request) => {
-    const api = apiRequests.get(request);
-    if (!api) return;
-    const timing = request.timing();
-    api.durationMs = timing.responseEnd >= 0 ? timing.responseEnd : null;
-    completedApiRequests.push(api);
-    apiRequests.delete(request);
+    recordApiRequestFinished(requestPhases, request);
   });
   page.on("requestfailed", (request) => {
-    const api = apiRequests.get(request);
+    const { owner, event } = requestPhases.requestFailed(request, request.failure()?.errorText || "request failed");
+    const phase = owner || requestPhases.current;
+    const api = phase.apiRequests.get(request);
     if (api) {
-      api.failure = request.failure()?.errorText || "request failed";
-      completedApiRequests.push(api);
-      apiRequests.delete(request);
+      api.failure = event.failure;
+      phase.completedApiRequests.push(api);
+      phase.apiRequests.delete(request);
     }
-    failedRequests.push({ url: request.url(), failure: request.failure()?.errorText || null });
   });
   page.on("console", (message) => { if (["error", "warning"].includes(message.type())) consoleMessages.push({ type: message.type(), text: message.text() }); });
   page.on("pageerror", (error) => consoleMessages.push({ type: "pageerror", text: error.message }));
@@ -310,8 +534,6 @@ async function recordPage({ browser, baseUrl, routeName, routePath, args, runInd
   let firstResponse = null;
   let measuredRoute = routePath;
   let navigationValidation = null;
-  let documentNavigations = 0;
-  page.on("request", (request) => { if (request.resourceType() === "document") documentNavigations += 1; });
   const navigate = async (url) => {
     firstResponse = await page.goto(url, { waitUntil: "domcontentloaded", timeout: 30_000 });
     await page.waitForLoadState("load", { timeout: 30_000 }).catch(() => {});
@@ -322,7 +544,8 @@ async function recordPage({ browser, baseUrl, routeName, routePath, args, runInd
     if (args["cache-mode"] === "warm-inertia") {
       const flow = WARM_FLOWS[args.flow];
       await navigate(new URL(flow.from, baseUrl).href);
-      const docsBefore = documentNavigations;
+      const warmPhase = requestPhases.begin("warm-inertia");
+      const docsBefore = warmPhase.documentNavigations;
       let targetHref = flow.href;
       if (flow.hrefPrefix) {
         const candidates = await page.locator(`a[href^="${flow.hrefPrefix}"]`).evaluateAll((items) => items.map((item) => item.getAttribute("href")));
@@ -342,24 +565,17 @@ async function recordPage({ browser, baseUrl, routeName, routePath, args, runInd
       const targetResponse = await page.waitForResponse((response) => new URL(response.url()).pathname === targetPath && response.request() === targetRequest, { timeout: 15_000 });
       await page.waitForURL((url) => url.pathname === targetPath, { timeout: 15_000 });
       await waitForReady(page, routeName);
-      if (targetRequest.resourceType() === "document" || documentNavigations !== docsBefore) throw new Error("Warm flow performed a document navigation instead of Inertia navigation.");
+      if (targetRequest.resourceType() === "document" || warmPhase.documentNavigations !== docsBefore) throw new Error("Warm flow performed a document navigation instead of Inertia navigation.");
       if ((await targetRequest.allHeaders())["x-inertia"] !== "true" || targetResponse.status() >= 400) throw new Error("Warm Inertia response did not verify.");
-      navigationValidation = { xInertiaHeader: true, documentNavigation: false, documentRequestsBefore: docsBefore, documentRequestsAfter: documentNavigations, responseStatus: targetResponse.status() };
+      navigationValidation = { xInertiaHeader: true, documentNavigation: false, documentRequestsBefore: docsBefore, documentRequestsAfter: warmPhase.documentNavigations, responseStatus: targetResponse.status() };
       firstResponse = targetResponse;
     } else {
       const target = new URL(routePath, baseUrl).href;
       await navigate(target);
       if (args["cache-mode"] === "hard-refresh") {
-        await Promise.allSettled(responseTasks);
-        responses.length = 0;
-        responseTasks.length = 0;
+        await Promise.allSettled(allResponseTasks);
         consoleMessages.length = 0;
-        failedRequests.length = 0;
-        badResponses.length = 0;
-        completedApiRequests.length = 0;
-        apiRequests.clear();
-        cacheByUrl.clear();
-        documentNavigations = 0;
+        requestPhases.begin("hard-refresh");
         startedAt = Date.now();
         const [refreshResponse] = await Promise.all([
           page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 30_000 }),
@@ -383,7 +599,7 @@ async function recordPage({ browser, baseUrl, routeName, routePath, args, runInd
       if (actual !== args["expected-deployment"]) throw new Error(`Pre-production identity mismatch: expected ${deploymentHeader}=${args["expected-deployment"]}, received ${actual || "missing"}.`);
     }
 
-    await Promise.allSettled(responseTasks);
+    await Promise.allSettled(allResponseTasks);
 
     const browserMetrics = await page.evaluate(() => {
       const navigation = performance.getEntriesByType("navigation")[0];
@@ -420,10 +636,13 @@ async function recordPage({ browser, baseUrl, routeName, routePath, args, runInd
     } catch { /* Chrome version does not expose these metrics. */ }
     browserMetrics.resources = browserMetrics.resources.map((resource) => ({
       ...resource,
-      cache: cacheByUrl.get(resource.url) || (resource.transferBytes === 0 ? "transferSize=0; source unavailable from resource timing" : null),
+      cache: requestPhases.current.cacheByUrl.get(resource.url) || (resource.transferBytes === 0 ? "transferSize=0; source unavailable from resource timing" : null),
     }));
-    for (const response of responses) response.cache = cacheByUrl.get(response.url) || response.cache;
-    const apiTimings = [...completedApiRequests, ...apiRequests.values()];
+    const activePhase = requestPhases.current;
+    for (const response of activePhase.responses) response.cache = activePhase.cacheByUrl.get(response.url) || response.cache;
+    const apiTimings = [...activePhase.completedApiRequests, ...activePhase.apiRequests.values()];
+    const hostValidity = args.environment === "local-lab" ? args.localProof.validFor : { harnessValidation: true, relativeLocalComparison: null, finalControlledBenchmark: null };
+    const sampleValidity = buildSampleValidity(hostValidity, activePhase);
     const record = {
       timestamp: new Date().toISOString(),
       git: gitInfo(),
@@ -439,8 +658,10 @@ async function recordPage({ browser, baseUrl, routeName, routePath, args, runInd
       competingProcesses: args.environment === "local-lab" ? args.localProof.competingProcesses : [],
       unrelatedSystemListeners: args.environment === "local-lab" ? args.localProof.unrelatedSystemListeners : [],
       unresolvedListeners: args.environment === "local-lab" ? args.localProof.unresolvedListeners : [],
-      sampleValidity: args.environment === "local-lab" ? args.localProof.validFor : { harnessValidation: true, relativeLocalComparison: null, finalControlledBenchmark: null },
+      sampleValidity,
       navigationValidation,
+      requestMeasurementPhase: activePhase.name,
+      documentNavigations: activePhase.documentNavigations,
       runIndex,
       documentTiming: browserMetrics.navigation,
       fcpMs: browserMetrics.fcpMs,
@@ -456,11 +677,12 @@ async function recordPage({ browser, baseUrl, routeName, routePath, args, runInd
       longTasks: browserMetrics.longTasks,
       cartQuoteRequests: apiTimings.filter((entry) => ["/cart", "/cart/quote"].includes(entry.path)),
       otherCommerceRequests: apiTimings.filter((entry) => !["/cart", "/cart/quote"].includes(entry.path)),
-      responses,
-      browserCacheEvents: [...cacheByUrl.entries()].map(([url, cache]) => ({ url, cache })),
+      responses: activePhase.responses,
+      browserCacheEvents: [...activePhase.cacheByUrl.entries()].map(([url, cache]) => ({ url, cache })),
       consoleMessages,
-      failedRequests,
-      badResponses,
+      failedRequests: activePhase.failedRequests,
+      crossPhaseRequestFailures: activePhase.crossPhaseRequestFailures,
+      badResponses: activePhase.badResponses,
       notes: args["cache-mode"] === "warm-inertia" ? ["FCP/LCP refer to the initial document; route-level soft-navigation LCP is not claimed."] : [],
       elapsedWallMs: Date.now() - startedAt,
     };
@@ -521,7 +743,15 @@ async function runMeasurement(args) {
     competingProcesses: args.environment === "local-lab" ? args.localProof.competingProcesses : [],
     unrelatedSystemListeners: args.environment === "local-lab" ? args.localProof.unrelatedSystemListeners : [],
     unresolvedListeners: args.environment === "local-lab" ? args.localProof.unresolvedListeners : [],
-    sampleValidity: args.environment === "local-lab" ? args.localProof.validFor : { harnessValidation: true, relativeLocalComparison: null, finalControlledBenchmark: null },
+    sampleValidity: (() => {
+      const hostValidity = args.environment === "local-lab" ? args.localProof.validFor : { harnessValidation: true, relativeLocalComparison: null, finalControlledBenchmark: null };
+      const aggregatePhase = {
+        failedRequests: records.flatMap((record) => record.failedRequests),
+        badResponses: records.flatMap((record) => record.badResponses),
+        crossPhaseRequestFailures: records.flatMap((record) => record.crossPhaseRequestFailures),
+      };
+      return buildSampleValidity(hostValidity, aggregatePhase);
+    })(),
     mode: args["cache-mode"],
     profile,
     viewport: VIEWPORTS[args.viewport],
@@ -538,6 +768,7 @@ async function runMeasurement(args) {
 }
 
 async function runSelfTest(args) {
+  const requestPhaseTests = runRequestPhaseRegressionTests();
   const internalEvidenceRejected = await evidenceDirectory({ "evidence-dir": path.join(gitInfo().root, "scripts", "perf", "must-not-write-evidence") }).then(() => false, (error) => error.message.includes("outside the worktree") || error.message.includes("inside the worktree"));
   if (!internalEvidenceRejected) throw new Error("Self-test failed to reject a worktree-internal evidence directory.");
   const safeContention = { classification: "SAFE_ISOLATED_HOST_CONTENTION", worktree: path.join(os.tmpdir(), "sparkland-other-worktree"), databaseIsolationProven: true };
@@ -616,7 +847,7 @@ async function runSelfTest(args) {
   await mkdir(dir, { recursive: true });
   const outputPath = path.join(dir, `perf-harness-self-test-${Date.now()}.json`);
   await writeFile(outputPath, JSON.stringify({ schemaVersion: 1, generatedAt: new Date().toISOString(), environment: "HARNESS SELF-TEST — NOT PRODUCT PERFORMANCE EVIDENCE", chromeVersion, reports }, null, 2), "utf8");
-  console.log(JSON.stringify({ selfTest: "PASS", hostMetadataPolicy: "PASS — missing/default validity and conflict metadata fail closed", evidence: outputPath, reports }, null, 2));
+  console.log(JSON.stringify({ selfTest: "PASS", requestPhaseRegressionTests: { passed: requestPhaseTests.length, cases: requestPhaseTests }, hostMetadataPolicy: "PASS — missing/default validity and conflict metadata fail closed", evidence: outputPath, reports }, null, 2));
 }
 
 async function main() {
