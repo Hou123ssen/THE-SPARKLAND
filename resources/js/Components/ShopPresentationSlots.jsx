@@ -4,7 +4,7 @@ export const SHOP_PRESENTATION_SLOTS = {
   hero: {
     src: "/images/shop-demo/hero-main.png",
     alt: "",
-    sizes: "(min-width: 1024px) 75vw, 100vw",
+    sizes: "(min-width: 1440px) 770px, (min-width: 1280px) calc(58.52vw - 72.56px), (min-width: 1024px) calc(58.52vw - 63.1px), (min-width: 640px) calc(100vw - 64px), calc(100vw - 40px)",
     priority: true,
   },
   heroEditorial: {

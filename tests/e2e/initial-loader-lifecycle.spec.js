@@ -86,16 +86,23 @@ test.describe("initial document loader lifecycle", () => {
     await page.screenshot({ path: activeShot });
     const exposedHandle = await page.waitForFunction((threshold) => {
       const node = document.querySelector("[data-sparkland-initial-loader]");
-      if (!node) return { exposed: true, radiusPercent: 0, state: "detached", at: performance.now() };
+      if (!node) return false;
       const clip = getComputedStyle(node).clipPath;
       const radiusPercent = Number(clip.match(/circle\(([\d.]+)%/)?.[1] ?? 150);
-      return radiusPercent < threshold ? { exposed: true, radiusPercent, state: node.getAttribute("data-loader-state"), at: performance.now() } : false;
+      return radiusPercent < threshold ? {
+        exposed: true,
+        radiusPercent,
+        state: node.getAttribute("data-loader-state"),
+        appInert: document.getElementById("sparkland-app-shell")?.hasAttribute("inert") ?? false,
+        bodyOverflow: document.body.style.overflow,
+        at: performance.now(),
+      } : false;
     }, fullCoverRadiusPercent, { polling: 50, timeout: 15000 });
     const firstExposure = await exposedHandle.jsonValue();
-    await expect.poll(async () => {
-      const clip = await loader.evaluate((node) => getComputedStyle(node).clipPath).catch(() => "circle(0% at 50% 50%)");
-      return Number(clip.match(/circle\(([\d.]+)%/)?.[1] ?? 0);
-    }).toBeLessThan(fullCoverRadiusPercent);
+    expect(firstExposure.state).toBe("exiting");
+    expect(firstExposure.radiusPercent).toBeLessThan(fullCoverRadiusPercent);
+    expect(firstExposure.appInert).toBe(false);
+    expect(firstExposure.bodyOverflow).toBe("");
     const revealShot = testInfo.outputPath(`collections-${dimensions.width}-revealing.png`);
     await page.screenshot({ path: revealShot });
     await loader.waitFor({ state: "detached" });
