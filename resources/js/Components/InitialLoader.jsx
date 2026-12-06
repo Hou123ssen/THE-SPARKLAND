@@ -42,11 +42,25 @@ const readinessImage = (src) => new Promise((resolve) => {
   image.src = src;
 });
 
+const initialPageUsesHomeScene = () => {
+  const serializedPage = document.querySelector('script[data-page="app"]')?.textContent;
+  if (serializedPage) {
+    try {
+      return JSON.parse(serializedPage)?.component === "Home";
+    } catch {
+      // Fall back to the canonical root path if the initial page metadata is unavailable.
+    }
+  }
+
+  return window.location.pathname.replace(/\/+$/, "") === "";
+};
+
 export default function InitialLoader() {
   const reducedMotion = typeof window !== "undefined" && matchMedia("(prefers-reduced-motion: reduce)").matches;
   const [visible, setVisible] = useState(() => documentIntroState.shouldPlay && !documentIntroState.started);
   const [imageHandoff, setImageHandoff] = useState(false);
   const [resolved, setResolved] = useState(false);
+  const [exiting, setExiting] = useState(false);
   const wrapRef = useRef(null);
   const displayRef = useRef(null);
   const canvasRef = useRef(null);
@@ -122,8 +136,9 @@ export default function InitialLoader() {
         if (stopped) return;
         document.body.style.overflow = "";
         appShell?.removeAttribute("inert");
+        setExiting(true);
         exit = gsap.to(wrapRef.current, {
-          clipPath: "circle(75% at 50% 50%)",
+          clipPath: "circle(0% at 50% 50%)",
           duration: reduced ? 0.12 : 0.42,
           ease: "power2.inOut",
           onComplete: () => setVisible(false),
@@ -186,7 +201,9 @@ export default function InitialLoader() {
     if (displayRef.current) resize.observe(displayRef.current);
 
     const appReady = Promise.all([
-      readinessImage(HERO_FRAME),
+      // Only Home needs the first cinematic frame before the document-entry
+      // overlay exits. Shop, Collections, and commerce pages do not use it.
+      ...(initialPageUsesHomeScene() ? [readinessImage(HERO_FRAME)] : []),
       document.fonts?.ready?.catch?.(() => undefined) ?? Promise.resolve(),
     ]);
     const readinessFallback = new Promise((resolve) => {
@@ -220,7 +237,7 @@ export default function InitialLoader() {
   if (!visible) return null;
   const artworkOffset = reducedMotion ? "none" : "translateY(-16.25%)";
 
-  return <div ref={wrapRef} data-sparkland-initial-loader data-loader-state={resolved ? "resolved" : "active"} role="status" aria-label="The Sparkland storefront is preparing" className="fixed inset-0 z-[100] flex items-center justify-center overflow-hidden bg-[#f8f8f6]" style={{ clipPath: "circle(150% at 50% 50%)" }}>
+  return <div ref={wrapRef} data-sparkland-initial-loader data-loader-state={exiting ? "exiting" : resolved ? "resolved" : "active"} role="status" aria-label="The Sparkland storefront is preparing" className="fixed inset-0 z-[100] flex items-center justify-center overflow-hidden bg-[#f8f8f6]" style={{ clipPath: "circle(150% at 50% 50%)" }}>
     <div
       ref={finalRef}
       className="relative shrink-0"
