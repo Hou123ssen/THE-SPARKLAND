@@ -95,6 +95,9 @@ test.describe("initial document loader lifecycle", () => {
         state: node.getAttribute("data-loader-state"),
         appInert: document.getElementById("sparkland-app-shell")?.hasAttribute("inert") ?? false,
         bodyOverflow: document.body.style.overflow,
+        imageOpacity: getComputedStyle(node.querySelector("img")).opacity,
+        canvasOpacity: getComputedStyle(node.querySelector("canvas")).opacity,
+        settledScale: new DOMMatrixReadOnly(getComputedStyle(node.firstElementChild).transform).a,
         at: performance.now(),
       } : false;
     }, fullCoverRadiusPercent, { polling: 50, timeout: 15000 });
@@ -103,6 +106,9 @@ test.describe("initial document loader lifecycle", () => {
     expect(firstExposure.radiusPercent).toBeLessThan(fullCoverRadiusPercent);
     expect(firstExposure.appInert).toBe(false);
     expect(firstExposure.bodyOverflow).toBe("");
+    expect(firstExposure.imageOpacity).toBe("1");
+    expect(firstExposure.canvasOpacity).toBe("0");
+    expect(firstExposure.settledScale).toBeCloseTo(1, 3);
     const revealShot = testInfo.outputPath(`collections-${dimensions.width}-revealing.png`);
     await page.screenshot({ path: revealShot });
     await loader.waitFor({ state: "detached" });

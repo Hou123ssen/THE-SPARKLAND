@@ -5,7 +5,6 @@ const LOGO_SRC = "/images/sparkland-logo.png";
 const HERO_FRAME = "/images/hero-sequence/ezgif-frame-001.png";
 const ASPECT = 941 / 449;
 const STAGES = [16, 40, 100, 941];
-const BRAND_SEQUENCE_MS = 1450;
 const INTRO_SESSION_KEY = "sparkland.brandIntro.played";
 const DOCUMENT_INTRO_KEY = "__sparklandBrandIntroDocument";
 
@@ -84,7 +83,6 @@ export default function InitialLoader() {
     const stageTimers = [];
     let fallbackTimer;
     let revealTimer;
-    let holdTimer;
     let brandSequenceFinished = false;
     let readinessFinished = false;
     let sequenceStarted = false;
@@ -176,12 +174,16 @@ export default function InitialLoader() {
       stageTimers.push(setTimeout(() => {
         if (stopped) return;
         setImageHandoff(true);
-        lockTween = gsap.fromTo(finalRef.current, { scale: 1.018 }, { scale: 1, duration: 0.2, ease: "power3.out" });
-        holdTimer = setTimeout(() => {
-          if (stopped) return;
-          brandSequenceFinished = true;
-          finishBrandSequence();
-        }, BRAND_SEQUENCE_MS - 950);
+        lockTween = gsap.fromTo(finalRef.current, { scale: 1.018 }, {
+          scale: 1,
+          duration: 0.2,
+          ease: "power3.out",
+          onComplete: () => {
+            if (stopped) return;
+            brandSequenceFinished = true;
+            finishBrandSequence();
+          },
+        });
       }, 950));
     };
 
@@ -222,7 +224,6 @@ export default function InitialLoader() {
       stopped = true;
       clearTimeout(fallbackTimer);
       clearTimeout(revealTimer);
-      clearTimeout(holdTimer);
       lockTween?.kill();
       exit?.kill();
       stageTimers.forEach(clearTimeout);
