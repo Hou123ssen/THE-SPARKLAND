@@ -61,7 +61,7 @@ export default function Navbar() {
 
   return <nav className="fixed inset-x-0 top-0 z-50 bg-white" aria-label="Primary navigation" style={{ viewTransitionName: "sparkland-navbar" }}>
     <div className="relative mx-auto flex h-[76px] max-w-[1440px] items-center justify-between border-b border-[#111111]/10 px-6 sm:px-8 lg:px-12 xl:px-14">
-      <MotionLink href="/" className="absolute left-1/2 inline-flex -translate-x-1/2 items-center focus:outline-none focus-visible:ring-2 focus-visible:ring-[#111111] focus-visible:ring-offset-4" aria-label="The Sparkland home"><img src="/images/sparkland-logo.png" alt="The Sparkland" className="block h-auto w-[100px] object-contain" /></MotionLink>
+      <MotionLink href="/" className="absolute left-1/2 inline-flex -translate-x-1/2 items-center focus:outline-none focus-visible:ring-2 focus-visible:ring-[#111111] focus-visible:ring-offset-4" aria-label="The Sparkland home"><img src="/images/sparkland-logo.webp" alt="The Sparkland" className="block h-auto w-[100px] object-contain" /></MotionLink>
       <div className="hidden items-center gap-7 md:flex lg:gap-9">{navItems.map((item) => item.href
         ? <MotionLink key={item.label} href={item.href} className="motion-nav-link text-[0.65rem] font-medium uppercase tracking-[0.2em] text-[#111111] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#111111] focus-visible:ring-offset-4">{item.label}</MotionLink>
         : <span key={item.label} className="text-[0.65rem] font-medium uppercase tracking-[0.2em] text-[#111111]/45">{item.label}</span>)}</div>

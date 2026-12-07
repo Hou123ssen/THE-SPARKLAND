@@ -25,13 +25,13 @@ test("normal-speed Signal Build perceptibility capture", async ({ browser }, inf
   });
 
   qaPage.on("request", request => {
-    if (new URL(request.url()).pathname === "/images/sparkland-logo.png") logoRequests.push({ event: "request", url: request.url(), at: Date.now() });
+    if (new URL(request.url()).pathname === "/images/sparkland-logo.webp") logoRequests.push({ event: "request", url: request.url(), at: Date.now() });
   });
   qaPage.on("response", async response => {
-    if (new URL(response.url()).pathname === "/images/sparkland-logo.png") logoRequests.push({ event: "response", url: response.url(), status: response.status(), contentType: response.headers()["content-type"] ?? null, at: Date.now() });
+    if (new URL(response.url()).pathname === "/images/sparkland-logo.webp") logoRequests.push({ event: "response", url: response.url(), status: response.status(), contentType: response.headers()["content-type"] ?? null, at: Date.now() });
   });
   qaPage.on("requestfailed", request => {
-    if (new URL(request.url()).pathname === "/images/sparkland-logo.png") logoRequests.push({ event: "failed", url: request.url(), failure: request.failure()?.errorText ?? null, at: Date.now() });
+    if (new URL(request.url()).pathname === "/images/sparkland-logo.webp") logoRequests.push({ event: "failed", url: request.url(), failure: request.failure()?.errorText ?? null, at: Date.now() });
   });
 
   await qaPage.addInitScript(() => {
@@ -87,7 +87,7 @@ test("normal-speed Signal Build perceptibility capture", async ({ browser }, inf
 
     document.addEventListener("load", event => {
       const img = event.target;
-      if (!(img instanceof HTMLImageElement) || !img.src.includes("/images/sparkland-logo.png")) return;
+      if (!(img instanceof HTMLImageElement) || !img.src.includes("/images/sparkland-logo.webp")) return;
       const loader = img.closest("[data-sparkland-initial-loader]");
       if (!loader) return;
       const canvas = loader.querySelector("canvas");

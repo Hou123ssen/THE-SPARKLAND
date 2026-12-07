@@ -1,7 +1,7 @@
 import gsap from "gsap";
 import { useEffect, useRef, useState } from "react";
 
-const LOGO_SRC = "/images/sparkland-logo.png";
+const LOGO_SRC = "/images/sparkland-logo.webp";
 const HERO_FRAME = "/images/hero-sequence/ezgif-frame-001.png";
 const ASPECT = 941 / 449;
 const STAGES = [16, 40, 100, 941];

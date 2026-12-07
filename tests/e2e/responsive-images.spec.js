@@ -3,7 +3,7 @@ import { statSync } from "node:fs";
 import path from "node:path";
 
 const pages = [
-  { path: "/", source: "/images/sparkland-logo.png" },
+  { path: "/", source: "/images/sparkland-logo.webp" },
   { path: "/shop", source: "/images/shop-demo/hero-main.png", responsive: true },
   { path: "/collections", source: "/images/collections-demo/hero-main.png", responsive: true },
   { path: "/collections/essential-forms", source: "/images/collections-demo/collection-01.png", responsive: true },

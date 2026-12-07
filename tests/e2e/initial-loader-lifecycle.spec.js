@@ -174,7 +174,7 @@ test.describe("initial document loader lifecycle", () => {
         return { src: logo.currentSrc, complete: logo.complete, width: logo.naturalWidth, height: logo.naturalHeight, state: loader.getAttribute("data-loader-state"), canvasOpacity: canvas ? getComputedStyle(canvas).opacity : null };
       }, null, { timeout: 15000 });
       const logo = await logoReadiness.jsonValue();
-      expect(logo.src).toMatch(/\/images\/sparkland-logo\.png$/);
+      expect(logo.src).toMatch(/\/images\/sparkland-logo\.webp$/);
       expect(logo.width).toBeGreaterThan(0);
       expect(logo.canvasOpacity).toBe("0");
       const logoScreenshot = testInfo.outputPath("reduced-motion-logo-visible.png");

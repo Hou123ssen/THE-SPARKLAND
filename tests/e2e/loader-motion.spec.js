@@ -55,24 +55,29 @@ test.describe("Signal Build browser review", () => {
     await page.emulateMedia({ reducedMotion: "reduce" });
     const errors = [];
     const logoResponses = [];
+    const logoRequests = [];
     const failedResponses = [];
     page.on("pageerror", error => errors.push(error.message));
     page.on("console", message => { if (["error", "warning"].includes(message.type())) errors.push(`${message.type()}: ${message.text()} ${JSON.stringify(message.location())}`); });
     page.on("requestfailed", request => errors.push(`request failed: ${request.url()} ${request.failure()?.errorText ?? ""}`));
+    page.on("request", request => {
+      const pathname = new URL(request.url()).pathname;
+      if (pathname === "/images/sparkland-logo.webp" || pathname === "/images/sparkland-logo.png") logoRequests.push(pathname);
+    });
     page.on("response", response => {
-      if (new URL(response.url()).pathname === "/images/sparkland-logo.png") logoResponses.push({ status: response.status(), ok: response.ok(), contentType: response.headers()["content-type"], url: response.url() });
+      if (new URL(response.url()).pathname === "/images/sparkland-logo.webp") logoResponses.push({ status: response.status(), ok: response.ok(), contentType: response.headers()["content-type"], url: response.url() });
       if (response.status() >= 400) failedResponses.push({ status: response.status(), url: response.url(), resourceType: response.request().resourceType() });
     });
 
-    // Diagnose the actual PNG bytes independently of the loader/React image node.
-    await page.goto("/images/sparkland-logo.png");
+    // Diagnose the actual WebP bytes independently of the loader/React image node.
+    await page.goto("/images/sparkland-logo.webp");
     const directAsset = await page.locator("img").evaluate(img => ({ complete: img.complete, naturalWidth: img.naturalWidth, naturalHeight: img.naturalHeight, currentSrc: img.currentSrc }));
     const independent = await page.evaluate(async () => {
       const img = new Image();
-      img.src = "/images/sparkland-logo.png";
+      img.src = "/images/sparkland-logo.webp";
       let decode = "success";
       try { await img.decode(); } catch (error) { decode = `failure: ${error.name}: ${error.message}`; }
-      const response = await fetch("/images/sparkland-logo.png");
+      const response = await fetch("/images/sparkland-logo.webp");
       const contentLength = response.headers.get("content-length");
       const blob = await response.blob();
       let bitmap = null;
@@ -96,7 +101,7 @@ test.describe("Signal Build browser review", () => {
       let nextId = 0;
       const ids = new WeakMap();
       const record = (img, event) => {
-        if (!(img instanceof HTMLImageElement) || !img.src.includes("/images/sparkland-logo.png")) return;
+        if (!(img instanceof HTMLImageElement) || !img.src.includes("/images/sparkland-logo.webp")) return;
         if (!ids.has(img)) ids.set(img, ++nextId);
         const loader = img.closest("[data-sparkland-initial-loader]");
         const loaderStyle = loader ? getComputedStyle(loader) : null;
@@ -131,7 +136,9 @@ test.describe("Signal Build browser review", () => {
     const cdp = await page.context().newCDPSession(page);
     await cdp.send("Network.enable");
     await cdp.send("Network.setCacheDisabled", { cacheDisabled: true });
-    const loaderResponsePromise = page.waitForResponse(response => new URL(response.url()).pathname === "/images/sparkland-logo.png");
+    logoRequests.length = 0;
+    logoResponses.length = 0;
+    const loaderResponsePromise = page.waitForResponse(response => new URL(response.url()).pathname === "/images/sparkland-logo.webp");
     await page.goto("/");
     const loader = page.locator("[data-sparkland-initial-loader]");
     const logo = loader.locator("img");
@@ -149,8 +156,10 @@ test.describe("Signal Build browser review", () => {
     expect(independent.bitmap).toEqual({ width: 941, height: 449 });
     expect(logoResponse.status()).toBe(200);
     expect(logoResponse.ok()).toBeTruthy();
-    expect(logoResponse.headers()["content-type"]).toMatch(/^image\//);
-    expect(new URL(logoResponse.url()).pathname).toBe("/images/sparkland-logo.png");
+    expect(logoResponse.headers()["content-type"]).toBe("image/webp");
+    expect(new URL(logoResponse.url()).pathname).toBe("/images/sparkland-logo.webp");
+    expect(logoRequests).toEqual(["/images/sparkland-logo.webp"]);
+    expect(logoResponses).toHaveLength(1);
     // The resolved snapshot is captured atomically in the browser before the short reveal unmounts the loader.
     expect(resolvedSnapshot.loaderState).toBe("resolved");
     expect(resolvedSnapshot.connected).toBeTruthy();
