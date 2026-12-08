@@ -1,11 +1,10 @@
-import Hero from "../Sections/Hero/Hero.jsx";
-import Collection from "../Sections/Collection/Collection.jsx";
+import Navbar from "../Components/Navbar.jsx";
 
-export default function Home({ catalog: _catalog }) {
+export default function Home({ home: _home }) {
   return (
     <>
-      <Hero />
-      <Collection />
+      <Navbar />
+      <main id="main-content" />
     </>
   );
 }

@@ -13,6 +13,7 @@ use App\Models\ProductImage;
 use App\Models\ProductMedia;
 use App\Models\ProductVariant;
 use App\Models\Sku;
+use App\Services\HomePageData;
 use App\Services\LegacyCatalogBackfill;
 use App\Services\PublicCatalog;
 use Database\Seeders\DatabaseSeeder;
@@ -210,17 +211,12 @@ class CatalogFoundationTest extends TestCase
         $this->assertSame(['visible'], array_column(app(PublicCatalog::class)->all(), 'slug'));
     }
 
-    public function test_home_inertia_response_contains_the_legacy_compatible_catalog_shape(): void
+    public function test_home_inertia_response_uses_the_focused_home_contract_without_legacy_catalog(): void
     {
-        [$collection, $product] = $this->legacyProduct(['price' => 245]);
-        $collection->products()->attach($product, ['display_order' => 1]);
-        ProductImage::create(['product_id' => $product->id, 'image_path' => '/images/glasses-front.png', 'type' => 'front']);
-
         $this->get('/')->assertInertia(fn (Assert $page) => $page
-            ->component('Home')->has('catalog', 1)->where('catalog.0.name', $collection->name)
-            ->has('catalog.0.products', 1)->where('catalog.0.products.0.slug', $product->slug)
-            ->where('catalog.0.products.0.price', '245.00')->has('catalog.0.products.0.images', 1)
-            ->where('catalog.0.products.0.images.0.type', 'front')
+            ->component('Home')
+            ->where('home', app(HomePageData::class)->toArray())
+            ->missing('catalog')
         );
     }
 
@@ -229,6 +225,7 @@ class CatalogFoundationTest extends TestCase
     {
         $collection = Collection::create(['name' => 'Core Forms', 'slug' => 'core-forms']);
         $product = Product::create(['collection_id' => $collection->id, 'name' => 'Axis 01', 'slug' => 'axis-01', ...$attributes]);
+
         return [$collection, $product];
     }
 

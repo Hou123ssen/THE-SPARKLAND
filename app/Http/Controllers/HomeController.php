@@ -2,16 +2,16 @@
 
 namespace App\Http\Controllers;
 
-use App\Services\PublicCatalog;
+use App\Services\HomePageData;
 use Inertia\Inertia;
 use Inertia\Response;
 
 class HomeController extends Controller
 {
-    public function __invoke(PublicCatalog $catalog): Response
+    public function __invoke(HomePageData $homePageData): Response
     {
         return Inertia::render('Home', [
-            'catalog' => $catalog->all(),
+            'home' => $homePageData->toArray(),
         ]);
     }
 }
