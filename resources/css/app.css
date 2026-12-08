@@ -36,6 +36,8 @@ body {
   font-family: "Manrope Variable", ui-sans-serif, system-ui, sans-serif;
 }
 
+#sparkland-app-shell[inert] { pointer-events: none; }
+
 button,
 a {
   font: inherit;
@@ -159,6 +161,13 @@ img {
 }
 
 .collection-shared-media { mix-blend-mode: normal; }
+
+.sparkland-phone .iti { width: 100%; }
+.sparkland-phone .iti__tel-input { min-height: 44px; width: 100%; border: 1px solid rgb(17 17 17 / 22%); padding: .65rem .75rem .65rem 5.8rem; font-size: .875rem; }
+.sparkland-phone .iti__tel-input:focus { border-color: #0057c8; outline: 0; box-shadow: 0 0 0 2px rgb(0 87 200 / 20%); }
+.sparkland-phone .iti__selected-country { min-height: 44px; padding: 0 .55rem; }
+.sparkland-phone .iti__country-container { left: 0; }
+.sparkland-phone .iti__dropdown-content { max-width: calc(100vw - 2rem); z-index: 30; }
 
 @media (prefers-reduced-motion: reduce) {
   .motion-press, .motion-nav-link, .motion-nav-link svg { transition-duration: 0.01ms !important; }

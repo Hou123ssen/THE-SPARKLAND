@@ -4,14 +4,18 @@ export const SHOP_PRESENTATION_SLOTS = {
   hero: {
     src: "/images/shop-demo/hero-main.png",
     alt: "",
+    sizes: "(min-width: 1440px) 770px, (min-width: 1280px) calc(58.52vw - 72.56px), (min-width: 1024px) calc(58.52vw - 63.1px), (min-width: 640px) calc(100vw - 64px), calc(100vw - 40px)",
+    priority: true,
   },
   heroEditorial: {
     src: "/images/shop-demo/hero-side.png",
     alt: "",
+    sizes: "(min-width: 1024px) 24vw, 50vw",
   },
   featuredCollection: {
     src: "/images/shop-demo/featured-collection.png",
     alt: "",
+    sizes: "(min-width: 1024px) 50vw, 100vw",
   },
   detail: [
     { src: "/images/shop-demo/detail-01.png", alt: "" },
@@ -21,10 +25,12 @@ export const SHOP_PRESENTATION_SLOTS = {
   detailAction: {
     src: "/images/shop-demo/detail-action.png",
     alt: "",
+    sizes: "(min-width: 1024px) 24vw, 100vw",
   },
   editorial: {
     src: "/images/shop-demo/editorial-dark.png",
     alt: "",
+    sizes: "100vw",
   },
 };
 

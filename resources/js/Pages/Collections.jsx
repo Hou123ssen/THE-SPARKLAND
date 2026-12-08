@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 import { ArrowRight } from "lucide-react";
 import Navbar from "../Components/Navbar.jsx";
 import MotionLink from "../Components/MotionLink.jsx";
+import ResponsivePublicImage from "../Components/ResponsivePublicImage.jsx";
 import { MOTION, addScrollTrack, clearCollectionTransition, collectionTransitionName, isActiveCollectionTransition, markCollectionTransition, scrollScene, useScrubScenes, useStorefrontEntrance } from "../Components/StorefrontMotion.js";
 import { COLLECTION_PRESENTATION, collectionPresentation } from "../Components/CollectionPresentationSlots";
 
@@ -19,7 +20,7 @@ function CollectionRow({ collection, index }) {
       <p className="hidden pt-1 text-[.95rem] font-bold leading-none tracking-[-.06em] sm:block sm:text-[1.08rem]">{number}</p>
       <MotionLink href={collection.href} sharedRef={mediaRef} sharedName={collectionTransitionName(collection)} onClick={() => markCollectionTransition(collection)} aria-label={`View ${collection.name}`} className="group relative block aspect-[1.66/1] overflow-hidden bg-[#e8e8e4] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0057c8] focus-visible:ring-offset-4 md:aspect-[2.35/1] lg:aspect-[2.7/1]">
         <span className="absolute left-3 top-3 z-10 border border-white/70 bg-[#111111]/75 px-2 py-1 text-[.58rem] font-semibold leading-none tracking-[.12em] text-white sm:hidden">{number}</span>
-        {presentation ? <span data-collection-media-depth className="block h-full w-full"><img data-collection-shared-media ref={mediaRef} src={presentation.src} alt={collection.name} loading="lazy" className="collection-shared-media h-full w-full object-cover transition-transform duration-200 motion-reduce:transition-none group-hover:scale-[1.025]" style={{ objectPosition: presentation.position, ...(returningFromDetail ? { viewTransitionName: collectionTransitionName(collection) } : {}) }} /></span> : <div className="flex h-full items-end bg-[#e9e9e5] p-4 text-[.58rem] font-semibold uppercase tracking-[.16em] text-[#111111]/60">Collection / {number}</div>}
+        {presentation ? <span data-collection-media-depth className="block h-full w-full"><ResponsivePublicImage imageRef={mediaRef} src={presentation.src} alt={collection.name} sizes="(min-width: 768px) 64vw, 90vw" loading="lazy" className="collection-shared-media h-full w-full object-cover transition-transform duration-200 motion-reduce:transition-none group-hover:scale-[1.025]" style={{ objectPosition: presentation.position, ...(returningFromDetail ? { viewTransitionName: collectionTransitionName(collection) } : {}) }} /></span> : <div className="flex h-full items-end bg-[#e9e9e5] p-4 text-[.58rem] font-semibold uppercase tracking-[.16em] text-[#111111]/60">Collection / {number}</div>}
       </MotionLink>
       <div className="col-start-auto mt-1.5 flex min-w-0 flex-col border-b border-[#111111]/20 pb-3 sm:col-start-2 sm:mt-3 sm:pb-3 md:col-start-3 md:mt-0 md:border-b-0 md:pb-0">
         <p className="mb-0.5 text-[.53rem] font-semibold uppercase tracking-[.16em] text-[#111111]/75 sm:mb-1">Collection {number}</p>
@@ -34,8 +35,8 @@ function CollectionRow({ collection, index }) {
 function EditorialEnding() {
   return <section className="grid grid-cols-2 overflow-hidden bg-[#111111] text-white md:h-[18rem] md:grid-cols-[25%_36%_39%]" aria-label="Sparkland editorial">
     <div data-editorial-reveal className="flex min-h-[12rem] flex-col justify-between bg-[#0057c8] p-6 sm:min-h-[14rem] sm:p-8 md:min-h-0 md:p-7"><p className={`${displayFace} max-w-[15rem] text-[clamp(1.55rem,2.15vw,2.15rem)]`}>More than<br />sunglasses<br />a different<br />point of view.</p><p className="text-[.52rem] font-semibold uppercase tracking-[.17em]">The Sparkland</p></div>
-    <div data-editorial-reveal className="relative min-h-[12rem] overflow-hidden sm:min-h-[14rem] md:min-h-0"><img src={COLLECTION_PRESENTATION.ending.monochrome} alt="" loading="lazy" className="absolute inset-0 h-full w-full object-cover" /></div>
-    <div data-editorial-reveal className="col-span-2 flex min-h-[12rem] flex-col justify-between p-6 sm:min-h-[14rem] sm:p-8 md:col-span-1 md:min-h-0 md:p-7"><p className="text-[.52rem] font-semibold uppercase tracking-[.17em] text-white/70">Join the movement</p><img src={COLLECTION_PRESENTATION.ending.architecture} alt="" loading="lazy" className="h-16 w-full max-w-[14rem] object-cover md:h-20" /><p className="max-w-[7rem] self-end text-[.55rem] font-semibold uppercase leading-[1.7] tracking-[.15em] text-white/65">People Places Ideas Style Culture</p></div>
+    <div data-editorial-reveal className="relative min-h-[12rem] overflow-hidden sm:min-h-[14rem] md:min-h-0"><ResponsivePublicImage src={COLLECTION_PRESENTATION.ending.monochrome} alt="" sizes="(min-width: 768px) 36vw, 50vw" loading="lazy" className="absolute inset-0 h-full w-full object-cover" /></div>
+    <div data-editorial-reveal className="col-span-2 flex min-h-[12rem] flex-col justify-between p-6 sm:min-h-[14rem] sm:p-8 md:col-span-1 md:min-h-0 md:p-7"><p className="text-[.52rem] font-semibold uppercase tracking-[.17em] text-white/70">Join the movement</p><ResponsivePublicImage src={COLLECTION_PRESENTATION.ending.architecture} alt="" sizes="(min-width: 768px) 224px, 50vw" loading="lazy" className="h-16 w-full max-w-[14rem] object-cover md:h-20" /><p className="max-w-[7rem] self-end text-[.55rem] font-semibold uppercase leading-[1.7] tracking-[.15em] text-white/65">People Places Ideas Style Culture</p></div>
   </section>;
 }
 
@@ -86,8 +87,8 @@ export default function Collections({ collections = [] }) {
     <main ref={pageRef} className="mx-auto max-w-[1440px] bg-white pt-[76px] text-[#111111]">
     <section className="relative isolate" aria-labelledby="collections-title">
       <div className="relative h-[21.5rem] overflow-hidden bg-[#bcd4e9] sm:h-[30rem] lg:h-[41rem]">
-        <img src={COLLECTION_PRESENTATION.hero.src} alt="" className="absolute inset-0 h-full w-full object-cover object-[center_10%] lg:object-[center_18%]" aria-hidden="true" />
-        <img src={COLLECTION_PRESENTATION.hero.src} alt="" fetchPriority="high" className="absolute inset-0 h-full w-full object-cover object-[center_10%] lg:scale-x-[.92] lg:object-[center_18%] lg:[mask-image:linear-gradient(to_right,transparent_0%,black_6%,black_94%,transparent_100%)]" />
+        <ResponsivePublicImage src={COLLECTION_PRESENTATION.hero.src} alt="" sizes="100vw" loading="eager" className="absolute inset-0 h-full w-full object-cover object-[center_10%] lg:object-[center_18%]" />
+        <ResponsivePublicImage src={COLLECTION_PRESENTATION.hero.src} alt="" sizes="100vw" loading="eager" fetchPriority="high" className="absolute inset-0 h-full w-full object-cover object-[center_10%] lg:scale-x-[.92] lg:object-[center_18%] lg:[mask-image:linear-gradient(to_right,transparent_0%,black_6%,black_94%,transparent_100%)]" />
         <div className="pointer-events-none absolute inset-x-0 bottom-0 h-[5.5rem] bg-[linear-gradient(to_bottom,transparent_0%,rgba(255,255,255,0.08)_9%,rgba(255,255,255,0.2)_22%,rgba(255,255,255,0.5)_52%,rgba(255,255,255,0.8)_73%,rgba(255,255,255,0.97)_92%,white_100%)] sm:h-[7rem] lg:h-[26rem]" aria-hidden="true" />
         <div className="absolute inset-x-0 top-0 flex justify-between p-6 text-[.5rem] font-semibold uppercase leading-[1.55] tracking-[.18em] sm:p-8 lg:pl-[4.2rem] lg:pr-12 lg:pt-[4.2rem] lg:text-[min(1vw,.9rem)]"><p>Vision<br />People<br />Culture<br />Everyday</p><p className="text-right">The Sparkland<br />Eyewear<br />Casablanca<br />Est. 2024</p></div>
       </div>
