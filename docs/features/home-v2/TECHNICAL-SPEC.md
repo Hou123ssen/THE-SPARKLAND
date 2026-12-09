@@ -1,6 +1,6 @@
 # The Sparkland — Home V2 Technical Specification
 
-**Status:** HOME V2 TECHNICAL SPEC — CONDITIONALLY APPROVED
+**Status:** HOME V2 TECHNICAL SPEC — APPROVED
 **Home V2 Design Spec:** HOME V2 DESIGN SPEC — APPROVED
 **Baseline:** `ff9cf96b181a3603c7505d4eff63452b8732fc0c`
 **Scope:** Laravel + Inertia + React storefront implementation plan; no Admin/CMS implementation
@@ -9,7 +9,7 @@
 
 This specification maps the approved Home V2 PRD and Design Spec onto the repository architecture discovered at the baseline above. The approved reference and Design Spec govern Home composition, including the mobile-to-split transition. Existing Sparkland UI contributes only the approved identity, reusable behavior, and engineering/accessibility requirements described by the Design Spec. Shop is not a layout source.
 
-This is a proposal for review, not an implementation approval. No application code, migrations, Admin routes, authorization system, campaign scheduler, or media-upload architecture is created by this document. The PRD remains a Candidate until its required approvals are complete.
+This Technical Spec is approved for implementation within its defined scope. It does not approve merge or final release, resolve open content/media/route decisions, or authorize additional architecture. No application code, migrations, Admin routes, authorization system, campaign scheduler, or media-upload architecture is created by this document. Home V2 remains a Candidate for merge review.
 
 ### Required phase lifecycle
 
@@ -334,4 +334,4 @@ No ticket in this sequence implements Admin Foundation, campaign storage/schedul
 
 ## Review gate
 
-This Technical Spec is conditionally approved subject to the recorded decisions and mandatory pre-implementation Performance/Security applicability gate. It does not itself authorize implementation or resolve the open content/media/route decisions. Do not begin HOME-01 until the applicability review is complete and approved. Do not build Admin, a campaign scheduler, a general CMS, a new media upload system, or a page builder from this document. No application files were changed in this phase.
+This Technical Spec is approved for implementation within its defined scope, and the pre-implementation Performance/Security applicability gate is approved. Remaining open content/media/route decisions retain their stated review requirements. This does not approve merge or final release. Do not build Admin, a campaign scheduler, a general CMS, a new media upload system, or a page builder from this document. No application files were changed in this phase.

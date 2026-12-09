@@ -1,6 +1,6 @@
 # The Sparkland — Home V2 Performance Applicability Matrix
 
-**Status:** Draft for Project Manager / Owner review
+**Status:** HOME V2 PERFORMANCE APPLICABILITY — APPROVED
 **Feature:** Home V2
 **Baseline:** `ff9cf96b181a3603c7505d4eff63452b8732fc0c`
 **Home V2 Design Spec:** Approved

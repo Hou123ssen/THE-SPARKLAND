@@ -3,19 +3,20 @@
 
 **Feature:** Home V2  
 **Workflow Version:** V2.2 Candidate  
-**Document Status:** DRAFT — READY FOR PROJECT MANAGER / OWNER REVIEW  
+**Document Status:** APPROVED FOR IMPLEMENTATION — OWNER / PROJECT MANAGER APPROVED; MERGE APPROVAL REMAINS SEPARATE
 **Risk Level:** L3 — High Impact  
 **Baseline:** Current canonical `main`  
-**Owner Approval Status:** Pending final PRD approval  
-**Project Manager Review Status:** In progress  
-**Design Approval Status:** Visual direction approved; detailed Design Spec pending  
-**Architecture Applicability:** Required  
+**Owner Approval Status:** Approved for implementation
+**Project Manager Review Status:** Approved for implementation
+**Design Approval Status:** Approved — Home V2 Design Spec
+**Architecture Applicability Status:** Approved through Home V2 Technical Spec
 **Security Applicability:** Required for Admin/Campaign content paths  
-**Performance Review Status:** Required  
+**Security Applicability Status:** Home V2 public-page applicability approved; future Admin/Campaign paths remain separate
+**Performance Review Status:** Applicability approved; implementation measurement and validation remain required
 **Independent Review Required:** Yes  
-**Independent Review Status:** Pending  
+**Independent Review Status:** Pending final implementation review
 **Deferred Items:** Exact final copy, final Admin data model, exact motion timings  
-**Deferred Triggers:** Design Spec / Repository Discovery / Technical Spec  
+**Deferred Triggers:** Final content/media approval / later Admin planning / Home motion phase
 **Last Updated:** December 2026
 
 ---

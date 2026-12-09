@@ -1,11 +1,11 @@
 # The Sparkland — Home V2 Security Applicability
 
-**Status:** Draft for Project Manager / Owner review
+**Status:** HOME V2 SECURITY APPLICABILITY — APPROVED
 **Feature:** Home V2 public, read-oriented storefront
 **Baseline:** `ff9cf96b181a3603c7505d4eff63452b8732fc0c`
 **Home V2 Design Spec:** Approved
 **Home V2 Technical Spec:** Approved (Phase 4 authorization)
-**Implementation:** Not started; no security test result is claimed.
+**Implementation:** In progress; no security test result is claimed.
 
 ## Governance source and authority
 

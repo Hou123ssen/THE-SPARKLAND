@@ -1,6 +1,6 @@
 # The Sparkland — Home V2 Design Specification
 
-**Status:** Draft for Project Manager / Owner review
+**Status:** HOME V2 DESIGN SPEC — APPROVED
 **Feature status:** Home V2 remains a V2.2 Candidate
 **Baseline reviewed:** `ff9cf96b181a3603c7505d4eff63452b8732fc0c`
 **Authoritative visual reference:** `references/home-v2-approved-reference.webp`
@@ -303,4 +303,4 @@ No other intentional composition deviations are proposed. If implementation evid
 
 ## Review gate
 
-This document is a draft for Project Manager and Owner review. It does not approve implementation, copy, Admin behavior, campaign policy, architecture, or global Design System changes. Home V2 remains a Candidate and is not approved for merge. No application implementation should begin from unresolved material decisions above without the required review.
+This Design Spec is approved for Home V2 implementation within its defined scope. Approval does not finalize copy, Admin behavior, campaign policy, architecture, or global Design System changes. Home V2 remains a Candidate and is not approved for merge. Items marked OWNER REVIEW REQUIRED retain their stated review gate; implementation must not assume unresolved answers.
