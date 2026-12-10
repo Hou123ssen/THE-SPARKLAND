@@ -17,6 +17,9 @@ const sources = [
   "/images/shop-demo/featured-collection.png",
   "/images/shop-demo/hero-main.png",
   "/images/shop-demo/hero-side.png",
+  "/images/home-v2/home-hero.webp",
+  "/images/home-v2/shop-all-frames.webp",
+  "/images/home-v2/explore-collections.webp",
 ];
 const widths = [320, 480, 768, 960, 1440];
 const baseUrl = (process.env.SPARKLAND_MEDIA_SOURCE_BASE_URL || "http://127.0.0.1:8123").replace(/\/$/, "");

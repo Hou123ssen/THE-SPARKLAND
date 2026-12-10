@@ -19,6 +19,7 @@ use App\Services\PublicCatalog;
 use Database\Seeders\DatabaseSeeder;
 use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Config;
 use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
 
@@ -218,6 +219,71 @@ class CatalogFoundationTest extends TestCase
             ->where('home', app(HomePageData::class)->toArray())
             ->missing('catalog')
         );
+    }
+
+    public function test_home_hero_contract_has_approved_media_metadata_and_the_canonical_shop_route(): void
+    {
+        $home = app(HomePageData::class)->toArray();
+
+        $this->assertSame([
+            'headline' => 'THE SPARKLAND',
+            'supportingCopy' => 'Eyewear for everyday clarity.',
+            'media' => [
+                'src' => '/images/home-v2/home-hero.webp',
+                'width' => 1672,
+                'height' => 941,
+                'sizes' => '(min-width: 1440px) 1280px, (min-width: 1024px) calc(100vw - 80px), calc(100vw - 32px)',
+                'objectPosition' => ['mobile' => '0% 50%', 'desktop' => '70% 20%'],
+                'alt' => 'A man wearing black eyeglasses against a blue sky.',
+            ],
+            'cta' => ['label' => 'SHOP ALL FRAMES', 'href' => '/shop'],
+        ], $home['hero']);
+        $this->assertSame([
+            'promo', 'startExploring', 'featuredFrames', 'featuredCollection',
+            'brandStory', 'commerceConfidence', 'finalCta', 'footer',
+        ], array_keys(array_diff_key($home, ['hero' => true])));
+    }
+
+    public function test_home_start_exploring_has_exactly_two_allowlisted_media_and_canonical_routes(): void
+    {
+        $home = app(HomePageData::class)->toArray();
+
+        $this->assertSame('START EXPLORING', $home['startExploring']['heading']);
+        $this->assertSame('Two ways to discover The Sparkland.', $home['startExploring']['supportingCopy']);
+        $this->assertSame(['shop', 'collections'], array_column($home['startExploring']['items'], 'key'));
+        $this->assertSame(['/shop', '/collections'], array_column($home['startExploring']['items'], 'href'));
+        $this->assertSame([
+            '/images/home-v2/shop-all-frames.webp',
+            '/images/home-v2/explore-collections.webp',
+        ], array_column(array_column($home['startExploring']['items'], 'media'), 'src'));
+        $this->assertSame(['promo', 'featuredFrames', 'featuredCollection', 'brandStory', 'commerceConfidence', 'finalCta', 'footer'], array_keys(array_diff_key($home, ['hero' => true, 'startExploring' => true])));
+        $this->assertStringNotContainsString('://', json_encode($home, JSON_THROW_ON_ERROR));
+    }
+
+    public function test_home_hero_does_not_expose_an_unapproved_cta_destination(): void
+    {
+        Config::set('home.hero.cta.destination', 'https://example.invalid');
+
+        $home = app(HomePageData::class)->toArray();
+
+        $this->assertNull($home['hero']['cta']);
+        $this->assertStringNotContainsString('example.invalid', json_encode($home, JSON_THROW_ON_ERROR));
+    }
+
+    public function test_home_media_omits_unknown_asset_keys_and_optional_panel_copy_can_be_absent(): void
+    {
+        Config::set('home.hero.media.asset', 'https://example.invalid/image.webp');
+        Config::set('home.start_exploring.shop.media.asset', 'unregistered-asset');
+        Config::set('home.start_exploring.shop.supporting_copy', ' ');
+
+        $home = app(HomePageData::class)->toArray();
+
+        $this->assertNull($home['hero']['media']);
+        $this->assertNull($home['startExploring']['items'][0]['media']);
+        $this->assertNull($home['startExploring']['items'][0]['supportingCopy']);
+        $this->assertSame('/shop', $home['startExploring']['items'][0]['href']);
+        $this->assertSame('/collections', $home['startExploring']['items'][1]['href']);
+        $this->assertStringNotContainsString('example.invalid', json_encode($home, JSON_THROW_ON_ERROR));
     }
 
     /** @return array{Collection, Product} */

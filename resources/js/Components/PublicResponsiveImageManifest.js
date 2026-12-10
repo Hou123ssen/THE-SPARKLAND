@@ -428,5 +428,113 @@ export const publicResponsiveImages = {
         "height": 363
       }
     ]
+  },
+  "/images/home-v2/home-hero.webp": {
+    "width": 1672,
+    "height": 941,
+    "webp": [
+      {
+        "url": "/images/responsive/home-v2/home-hero-320.webp",
+        "width": 320,
+        "height": 180
+      },
+      {
+        "url": "/images/responsive/home-v2/home-hero-480.webp",
+        "width": 480,
+        "height": 270
+      },
+      {
+        "url": "/images/responsive/home-v2/home-hero-768.webp",
+        "width": 768,
+        "height": 432
+      },
+      {
+        "url": "/images/responsive/home-v2/home-hero-960.webp",
+        "width": 960,
+        "height": 540
+      },
+      {
+        "url": "/images/responsive/home-v2/home-hero-1440.webp",
+        "width": 1440,
+        "height": 810
+      },
+      {
+        "url": "/images/responsive/home-v2/home-hero-1672.webp",
+        "width": 1672,
+        "height": 941
+      }
+    ]
+  },
+  "/images/home-v2/shop-all-frames.webp": {
+    "width": 1448,
+    "height": 1086,
+    "webp": [
+      {
+        "url": "/images/responsive/home-v2/shop-all-frames-320.webp",
+        "width": 320,
+        "height": 240
+      },
+      {
+        "url": "/images/responsive/home-v2/shop-all-frames-480.webp",
+        "width": 480,
+        "height": 360
+      },
+      {
+        "url": "/images/responsive/home-v2/shop-all-frames-768.webp",
+        "width": 768,
+        "height": 576
+      },
+      {
+        "url": "/images/responsive/home-v2/shop-all-frames-960.webp",
+        "width": 960,
+        "height": 720
+      },
+      {
+        "url": "/images/responsive/home-v2/shop-all-frames-1440.webp",
+        "width": 1440,
+        "height": 1080
+      },
+      {
+        "url": "/images/responsive/home-v2/shop-all-frames-1448.webp",
+        "width": 1448,
+        "height": 1086
+      }
+    ]
+  },
+  "/images/home-v2/explore-collections.webp": {
+    "width": 1448,
+    "height": 1086,
+    "webp": [
+      {
+        "url": "/images/responsive/home-v2/explore-collections-320.webp",
+        "width": 320,
+        "height": 240
+      },
+      {
+        "url": "/images/responsive/home-v2/explore-collections-480.webp",
+        "width": 480,
+        "height": 360
+      },
+      {
+        "url": "/images/responsive/home-v2/explore-collections-768.webp",
+        "width": 768,
+        "height": 576
+      },
+      {
+        "url": "/images/responsive/home-v2/explore-collections-960.webp",
+        "width": 960,
+        "height": 720
+      },
+      {
+        "url": "/images/responsive/home-v2/explore-collections-1440.webp",
+        "width": 1440,
+        "height": 1080
+      },
+      {
+        "url": "/images/responsive/home-v2/explore-collections-1448.webp",
+        "width": 1448,
+        "height": 1086
+      }
+    ]
   }
 };

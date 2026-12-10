@@ -22,6 +22,7 @@ export default function ResponsivePublicImage({
   pictureClassName = "contents",
   style,
   imageRef,
+  onError,
 }) {
   const asset = publicResponsiveImages[src];
   const candidates = asset?.webp ?? [];
@@ -41,6 +42,7 @@ export default function ResponsivePublicImage({
         loading={loading}
         fetchpriority={fetchPriority}
         decoding={decoding}
+        onError={onError}
         className={className}
         style={style}
       />
